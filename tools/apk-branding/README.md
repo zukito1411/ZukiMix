@@ -15,12 +15,11 @@ against a fresh copy of the baseline each time.
 bash scripts/build-android.sh --base-apk /path/to/ZukiMix-Native-UI-9.47.52.apk --build-number 17
 ```
 
-The build writes to `build/native/`. When an entry changes, it assigns the ZukiMix
-version `1.0.<build-number>` and emits an aligned `ZukiMix-unsigned.apk`. GitHub
-Actions uses the next ZukiMix release number and the stable release key. It
-publishes `1.0.17` from the pinned base to start this release series. The baseline
-is test-signed, so an installation of that APK needs to be replaced when moving
-to the stable release key.
+The build writes to `build/native/`. When an entry changes or you pass
+`--publish-baseline`, it emits an aligned `ZukiMix-unsigned.apk`. GitHub Actions
+uses that flag so changes to the build scripts can produce a signed release even
+when `updates/` is empty. The baseline is test-signed, so an installation of that
+APK needs to be replaced when moving to the stable release key.
 
 The ZukiMix `1.0.x` number identifies the release tag and APK filename. Android's
 `versionName` stays at the baseline's `9.47.52`: the native client also reads this

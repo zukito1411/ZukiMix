@@ -8,7 +8,11 @@ on:
       - scripts/build-android.sh
       - scripts/publish-android.sh
       - scripts/prune-android-releases.sh
-      - tools/apk-branding/**
+      - tools/apk-branding/android_binary.py
+      - tools/apk-branding/base.json
+      - tools/apk-branding/build_update.py
+      - tools/apk-branding/native_ui.py
+      - tools/apk-branding/updates/**
   workflow_dispatch:
 
 concurrency:
@@ -47,9 +51,8 @@ jobs:
               | ([$releases[] | select(.same_commit and .number >= $first) | .number] | max)
                 // (([$first - 1, $releases[].number] | max) + 1)
             ')"
-          args=(--build-number "$build_number" --github-output "$GITHUB_OUTPUT")
-          if [[ "$build_number" == "$first_update" ]]; then args+=(--publish-baseline); fi
-          bash scripts/build-android.sh "${args[@]}"
+          bash scripts/build-android.sh --publish-baseline \
+            --build-number "$build_number" --github-output "$GITHUB_OUTPUT"
 
       - name: Sign and publish the versioned APK
         if: steps.build.outputs.publish == 'true'
