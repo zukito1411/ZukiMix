@@ -12,3 +12,5 @@ rm -f -- "$audit_dex"
 ```
 
 Set `uploaded_apk` to the original local copy and `audit_jars` to the JAR directory. The check expects a fixed input hash and reports 18 removed popup classes, one disabled redirect, and zero remaining LiteAPKs markers in the rebuilt DEX. This static check covers those specific modifications. Device playback and the behavior of the rest of the repack remain unverified.
+
+The [ZukiMix APK branding tool](../apk-branding/) uses the same check to export the cleaned DEX while building the restyled variant.
