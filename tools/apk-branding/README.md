@@ -22,6 +22,17 @@ publishes `1.0.17` from the pinned base to start this release series. The baseli
 is test-signed, so an installation of that APK needs to be replaced when moving
 to the stable release key.
 
+The ZukiMix `1.0.x` number identifies the release tag and APK filename. Android's
+`versionName` stays at the baseline's `9.47.52`: the native client also reads this
+field when building its network identity. Updates advance `versionCode` with
+`versionCodeMajor=1` so Android can install successive releases. Do not replace
+the native version name with the ZukiMix release number.
+
+An unauthenticated `FEmusic_home` request reproduced the compatibility failure:
+the same request returned HTTP 404 (`Requested entity was not found`) with
+client version `1.0.17`, and HTTP 200 with `9.47.52`. This check isolates the
+version issue; account loading and streaming still need a device test.
+
 ## Reproduce the original restyle
 
 The separate `build.py` tool reproduces the branding, native layout, and

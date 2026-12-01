@@ -13,7 +13,7 @@ from urllib.request import urlopen
 from zipfile import ZipFile
 
 from android_binary import append_string_pool, chunk_header
-from native_ui import AndroidXml, INTEGER, STRING, attr
+from native_ui import AndroidXml, INTEGER, attr
 
 PROJECT = Path(__file__).resolve().parent
 MANIFEST = "AndroidManifest.xml"
@@ -26,13 +26,15 @@ def verify_base(path, expected):
             raise ValueError(f"ZukiMix base APK did not match the pinned SHA-256: {path}")
 
 
-def patch_manifest(data, version, number):
+def patch_manifest(data, number):
     manifest = AndroidXml(data, chunk_header, append_string_pool)
     # The baseline's 32-bit versionCode is already at the signed integer limit.
+    # Preserve versionName: the native client reads it for its network identity
+    # (Ltuj.b -> Lsuh.f in the pinned APK). ZukiMix versions belong to release
+    # tags and filenames; they are not YouTube Music protocol versions.
     manifest.set(
         "manifest",
         attr(0x0101021B, "versionCode", INTEGER, number),
-        attr(0x0101021C, "versionName", STRING, version),
         attr(0x01010576, "versionCodeMajor", INTEGER, 1),
     )
     return manifest.build()
@@ -48,7 +50,7 @@ def build_update(base_apk, output, patches, version, number, build_tools, publis
         if not patches and not publish_baseline:
             return False
 
-        manifest = patch_manifest(original.read(MANIFEST), version, number)
+        manifest = patch_manifest(original.read(MANIFEST), number)
         with tempfile.TemporaryDirectory(prefix="zukimix-update-") as directory:
             unaligned = Path(directory) / "update.apk"
             with ZipFile(unaligned, "w") as apk:

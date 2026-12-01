@@ -4,6 +4,20 @@ ZukiMix for Android uses the Native UI APK as its base and follows the ZukiMix `
 
 [Download the latest ZukiMix release](https://github.com/zukito1411/ZukiMix/releases/latest)
 
+## Install and open
+
+This native APK requires [MicroG-RE](https://github.com/MorpheApp/MicroG-RE/releases/latest)
+with package name `app.revanced.android.gms`, including on devices that already
+have Google Play Services. Install MicroG-RE alongside ZukiMix. Use the universal
+MicroG APK for an x86_64 Android emulator; the ARM-only downloads target phones.
+
+Open ZukiMix and follow its prompt to exempt MicroG from battery optimization.
+Sign in through MicroG on the device to test account-based streaming. Without
+an account, the app can open its Device files screen.
+
+Removing the missing-MicroG warning alone does not remove this dependency:
+the native app also connects to MicroG services and content providers.
+
 ## Build and release
 
 Set `ANDROID_SDK_ROOT` or `ANDROID_HOME` to an Android SDK with Build Tools 36.0.0 and use Python 3.11 or later with Java installed.

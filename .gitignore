@@ -1,6 +1,8 @@
 /build/
 *.jks
+*.vscode
 *.keystore
 *.p12
 *.idsig
 *-private-signing-vault-*.tar.gz
+*.apk
