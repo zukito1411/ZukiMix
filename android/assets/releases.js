@@ -114,6 +114,7 @@
   }
 
   function sameRecording(release, audio) {
+    if (audio.source === 'Wikimedia Commons' || audio.source === 'Live Music Archive') return false;
     const title = norm(release.title);
     const performer = norm(release.artist);
     if (!title || !performer || norm(audio.title) !== title || alternateRecording(audio)) return false;
@@ -148,8 +149,7 @@
     const release = named || (!items.length && eligible.find(item => key === norm(item.title)));
     if (!release) return null;
     const local = items.find(item => sameRecording(release, item));
-    const audio = local ? {...local, artist:release.artist} : await findAudio(release, signal).catch(() => null);
-    return {items:audio ? [audio] : [], exact:Boolean(named)};
+    return local ? {...local, artist:release.artist} : findAudio(release, signal);
   }
 
   window.ZukiReleases = {storefronts, chart, search, artists, artistOf, collection, findAudio, matchSearch, genreMatch, searchScore};

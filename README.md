@@ -6,7 +6,7 @@ ZukiMix is a free music discovery and listening app for Android. The mini player
 
 ## Find music
 
-- **Playable** opens by default and searches public audio from Audius, Free Music Archive, Netlabels, Musopen, and a selection of Wikimedia Commons recordings. The **Archives** view browses the open collections by genre. Audius results label uploaders when performer credits are unavailable. Archive recordings include their licenses in **Source details**.
+- **Playable** opens by default and searches public audio from Audius, Free Music Archive, Netlabels, and Musopen. Search with **All genres** includes MP3 tracks from artist-authorized concerts in the Live Music Archive. Search with **All genres** and **All decades** also queries Wikimedia Commons for openly licensed and public-domain music. The **Archives** view browses the open collections by genre. Audius results label uploaders when performer credits are unavailable. Archive and Commons recordings include their license or streaming terms in **Source details**.
 - **Release catalog** shows regional charts, credited artists, and albums. Tap a listing to check for full audio from a playable source. Matching checks the song and performer and compares runtime when available. Covers, karaoke, and remixes are filtered by default.
 - **Radio** plays public live stations from Radio Browser, including Top 40, with HTTPS audio streams and supported HLS playlists. Availability varies by location and broadcaster.
 
@@ -43,6 +43,7 @@ After publishing, the workflow keeps the five most recently published APK releas
 - [Free Music Archive collection](https://archive.org/details/freemusicarchive)
 - [Netlabels collection](https://archive.org/details/netlabels)
 - [Musopen collection](https://archive.org/details/musopen)
-- [Wikimedia Commons sound recordings](https://commons.wikimedia.org/wiki/Commons:Sound_recordings)
+- [Live Music Archive](https://archive.org/details/etree)
+- [Wikimedia Commons sound recordings](https://commons.wikimedia.org/wiki/Commons:Sound_recordings) via the [MediaWiki Action API](https://www.mediawiki.org/wiki/API:Imageinfo)
 - [Radio Browser station directory](https://www.radio-browser.info/)
 - Original Zuki mark from [ZukiBox](https://github.com/zukito1411/ZukiBox)

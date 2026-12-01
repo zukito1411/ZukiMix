@@ -19,6 +19,8 @@ final class CatalogGateway {
     private static final String RADIO = "https://de1.api.radio-browser.info/json";
     private static final String RADIO_MIRROR = "https://nl1.api.radio-browser.info/json";
     private static final String ARCHIVE = "https://archive.org";
+    private static final String COMMONS = "https://commons.wikimedia.org/w/api.php";
+    private static final int COMMONS_PAGE_SIZE = 24;
     private static final String APPLE_STORE = "https://itunes.apple.com";
     private static final String APPLE_CHARTS = "https://rss.marketingtools.apple.com";
     private static final String AGENT = "ZukiMix/1.0 (Android; https://github.com/zukito1411/ZukiMix)";
@@ -86,11 +88,17 @@ final class CatalogGateway {
                     return audius(audiusRoute("/playlists/" + id + "/tracks", 0));
                 }
                 case "/api/albums":
-                    return response(read(ARCHIVE + albumSearch(request)));
+                    return response(read(ARCHIVE + albumSearch(request, false)));
+                case "/api/concerts":
+                    return response(read(ARCHIVE + albumSearch(request, true)));
                 case "/api/album":
                     String id = param(request, "id", 180);
                     return id.matches("[A-Za-z0-9_.-]{1,180}") && !id.startsWith(".")
                             ? response(read(ARCHIVE + "/metadata/" + id)) : error(400, "Bad Request");
+                case "/api/commons-audio": {
+                    String query = cleanSearch(param(request, "q", 120)).trim();
+                    return query.isEmpty() ? error(400, "Bad Request") : response(read(COMMONS + commonsSearch(request, query)));
+                }
                 case "/api/stations": {
                     String path = stationPath(request);
                     return response(readWithFallback(RADIO, RADIO_MIRROR, path));
@@ -138,11 +146,12 @@ final class CatalogGateway {
         return response(readWithFallback(AUDIUS, AUDIUS_MIRROR, route.build().toString()));
     }
 
-    private static String albumSearch(Uri request) {
+    private static String albumSearch(Uri request, boolean concerts) {
         String term = cleanSearch(param(request, "q", 120));
         String genre = cleanSearch(param(request, "genre", 40));
         String decade = param(request, "era", 4);
-        String query = "(collection:freemusicarchive OR collection:netlabels OR collection:musopen)"
+        String query = concerts ? "collection:etree AND mediatype:etree AND format:\"VBR MP3\""
+                : "(collection:freemusicarchive OR collection:netlabels OR collection:musopen)"
                 + " AND mediatype:audio AND licenseurl:[* TO *]";
         if (!term.isEmpty()) query += " AND (title:(" + term + ") OR creator:(" + term + ") OR subject:(" + term + "))";
         if (!genre.isEmpty()) query += " AND (title:(" + genre + ") OR description:(" + genre + ") OR subject:(" + genre + "))";
@@ -154,6 +163,18 @@ final class CatalogGateway {
                 .appendQueryParameter("fl[]", "identifier").appendQueryParameter("sort[]", "downloads desc")
                 .appendQueryParameter("rows", "6").appendQueryParameter("page", Integer.toString(1 + offset(request, 1, 20)))
                 .appendQueryParameter("output", "json").build().toString();
+    }
+
+    private static String commonsSearch(Uri request, String query) {
+        return new Uri.Builder().appendQueryParameter("action", "query")
+                .appendQueryParameter("format", "json").appendQueryParameter("formatversion", "2")
+                .appendQueryParameter("generator", "search").appendQueryParameter("gsrnamespace", "6")
+                .appendQueryParameter("gsrsearch", "filetype:audio -filemime:midi deepcategory:\"Audio files of music\" " + query)
+                .appendQueryParameter("gsrlimit", Integer.toString(COMMONS_PAGE_SIZE))
+                .appendQueryParameter("gsroffset", Integer.toString(offset(request, COMMONS_PAGE_SIZE, 20)))
+                .appendQueryParameter("prop", "imageinfo").appendQueryParameter("iiprop", "url|mediatype|metadata|commonmetadata|extmetadata")
+                .appendQueryParameter("iiextmetadatafilter", "Artist|Attribution|AttributionRequired|LicenseUrl|LicenseShortName|Restrictions")
+                .appendQueryParameter("maxlag", "5").build().toString();
     }
 
     private static String stationPath(Uri request) {
