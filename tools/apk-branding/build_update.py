@@ -38,14 +38,14 @@ def patch_manifest(data, version, number):
     return manifest.build()
 
 
-def build_update(base_apk, output, patches, version, number, build_tools):
+def build_update(base_apk, output, patches, version, number, build_tools, publish_baseline):
     with ZipFile(base_apk) as original:
         entries = set(original.namelist())
         patches = {
             name: path for name, path in patches.items()
             if name not in entries or original.read(name) != path.read_bytes()
         }
-        if not patches:
+        if not patches and not publish_baseline:
             return False
 
         manifest = patch_manifest(original.read(MANIFEST), version, number)
@@ -72,11 +72,13 @@ def build_update(base_apk, output, patches, version, number, build_tools):
 
 
 def main():
+    baseline = json.loads((PROJECT / "base.json").read_text())
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-apk", type=Path, help="Local copy of the pinned APK")
     parser.add_argument("--output-dir", type=Path, default=Path("build/native"))
     parser.add_argument("--updates", type=Path, default=PROJECT / "updates")
-    parser.add_argument("--build-number", type=int, default=1)
+    parser.add_argument("--build-number", type=int, default=baseline["first_zukimix_update"], help="Patch number in the ZukiMix 1.0.x series")
+    parser.add_argument("--publish-baseline", action="store_true", help="Apply the ZukiMix release version even without entry changes")
     parser.add_argument("--build-tools", type=Path, required=True)
     parser.add_argument("--github-output", type=Path)
     args = parser.parse_args()
@@ -84,7 +86,7 @@ def main():
         parser.error("Build number must be a positive Android version code")
 
     baseline = json.loads((PROJECT / "base.json").read_text())
-    version = f"{baseline['version']}.{args.build_number}"
+    version = f"1.0.{args.build_number}"
     args.output_dir.mkdir(parents=True, exist_ok=True)
     patches = {path.relative_to(args.updates).as_posix(): path for path in args.updates.rglob("*") if path.is_file()}
     for name in patches:
@@ -100,7 +102,7 @@ def main():
         subprocess.run([args.build_tools / "apksigner", "verify", base_apk], check=True)
 
         unsigned = args.output_dir / "ZukiMix-unsigned.apk"
-        changed = build_update(base_apk, unsigned, patches, version, args.build_number, args.build_tools)
+        changed = build_update(base_apk, unsigned, patches, version, args.build_number, args.build_tools, args.publish_baseline)
         if changed:
             print(f"Native UI update ready to sign: {unsigned}")
         else:

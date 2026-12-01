@@ -35,8 +35,21 @@ jobs:
 
       - name: Verify the APK base and apply native updates
         id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          bash scripts/build-android.sh --build-number "$GITHUB_RUN_NUMBER" --github-output "$GITHUB_OUTPUT"
+          first_update="$(jq -er .first_zukimix_update tools/apk-branding/base.json)"
+          build_number="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -er --arg commit "Commit: $GITHUB_SHA" --argjson first "$first_update" '
+              [ .[][] | select(.tag_name | test("^android-v1\\.0\\.[0-9]+$"))
+                | {number: (.tag_name | split(".") | last | tonumber),
+                   same_commit: (.body // "" | split("\n") | index($commit) != null)} ] as $releases
+              | ([$releases[] | select(.same_commit and .number >= $first) | .number] | max)
+                // (([$first - 1, $releases[].number] | max) + 1)
+            ')"
+          args=(--build-number "$build_number" --github-output "$GITHUB_OUTPUT")
+          if [[ "$build_number" == "$first_update" ]]; then args+=(--publish-baseline); fi
+          bash scripts/build-android.sh "${args[@]}"
 
       - name: Sign and publish the versioned APK
         if: steps.build.outputs.publish == 'true'

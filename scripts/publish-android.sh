@@ -16,9 +16,9 @@ vault_file="ZukiMix-private-signing-vault-v1.tar.gz"
 # Reuse the stable ZukiMix release key for native builds.
 expected="6ecb1d051a00302d9542fe1f87f55c41b6b23262d9b695e4ff4f97a390069f6f"
 version="$ZUKIMIX_NATIVE_VERSION"
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
-tag="native-v$version"
-asset="ZukiMix-Native-UI-$version.apk"
+[[ "$version" =~ ^1\.0\.[1-9][0-9]*$ ]]
+tag="android-v$version"
+asset="ZukiMix-$version.apk"
 apk="$(dirname -- "$ZUKIMIX_NATIVE_UNSIGNED")/$asset"
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT

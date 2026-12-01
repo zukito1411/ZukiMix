@@ -4,7 +4,7 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 : "${GITHUB_REPOSITORY:?Set the GitHub repository.}"
 base_tag="$(jq -er .release_tag tools/apk-branding/base.json)"
-release_pattern='^(android(-mobile)?-v[0-9]+\.[0-9]+\.[0-9]+|native-v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)$'
+release_pattern='^android(-mobile)?-v[0-9]+\.[0-9]+\.[0-9]+$'
 releases="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
 expired="$(jq -r --arg pattern "$release_pattern" --arg base "$base_tag" '
     [ .[][] | select(.draft == false and (.published_at | type == "string") and (.tag_name | test($pattern))) ]

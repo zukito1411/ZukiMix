@@ -1,8 +1,8 @@
 # ZukiMix
 
-Native UI 9.47.52 is the base for ZukiMix and its future Android updates.
+ZukiMix for Android uses the Native UI APK as its base and follows the ZukiMix `1.0.x` release series.
 
-[Download ZukiMix Native UI 9.47.52](https://github.com/zukito1411/ZukiMix/releases/download/android-v1.0.16/ZukiMix-Native-UI-9.47.52.apk) · [GitHub Releases](https://github.com/zukito1411/ZukiMix/releases)
+[Download the latest ZukiMix release](https://github.com/zukito1411/ZukiMix/releases/latest)
 
 ## Build and release
 
@@ -17,8 +17,8 @@ The build downloads and verifies the published baseline against the SHA-256 in
 via `--base-apk`. See the [native update workflow](tools/apk-branding/) for how
 to build and ship changes to the APK.
 
-CI publishes changed native builds as `ZukiMix-Native-UI-9.47.52.<build>.apk`
-using the stable ZukiMix release key. The 9.47.52 baseline uses a test certificate,
+CI publishes native updates as `ZukiMix-1.0.x.apk` using the stable ZukiMix release key.
+The 9.47.52 baseline uses a test certificate,
 so switching from that build to the stable key requires a clean installation.
 The workflow retains the pinned baseline release alongside its normal releases.
 
