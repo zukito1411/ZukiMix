@@ -13,7 +13,7 @@ from urllib.request import urlopen
 from zipfile import ZipFile
 
 from android_binary import append_string_pool, chunk_header
-from native_ui import AndroidXml, INTEGER, attr
+from native_ui import AndroidXml, INTEGER, attr, signed_in_home_resources
 
 PROJECT = Path(__file__).resolve().parent
 MANIFEST = "AndroidManifest.xml"
@@ -43,9 +43,11 @@ def patch_manifest(data, number):
 def build_update(base_apk, output, patches, version, number, build_tools, publish_baseline):
     with ZipFile(base_apk) as original:
         entries = set(original.namelist())
+        resources = signed_in_home_resources(original, chunk_header, append_string_pool)
+        resources.update({name: path.read_bytes() for name, path in patches.items()})
         patches = {
-            name: path for name, path in patches.items()
-            if name not in entries or original.read(name) != path.read_bytes()
+            name: data for name, data in resources.items()
+            if name not in entries or original.read(name) != data
         }
         if not patches and not publish_baseline:
             return False
@@ -61,12 +63,12 @@ def build_update(base_apk, output, patches, version, number, build_tools, publis
                     if name == MANIFEST:
                         data = manifest
                     elif name in patches:
-                        data = patches.pop(name).read_bytes()
+                        data = patches.pop(name)
                     else:
                         data = original.read(entry)
                     apk.writestr(entry, data)
-                for name, path in patches.items():
-                    apk.write(path, name)
+                for name, data in patches.items():
+                    apk.writestr(name, data)
 
             subprocess.run([build_tools / "zipalign", "-P", "16", "-f", "4", unaligned, output], check=True)
             subprocess.run([build_tools / "zipalign", "-c", "-P", "16", "4", output], check=True)

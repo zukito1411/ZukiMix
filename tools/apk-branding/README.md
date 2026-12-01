@@ -11,6 +11,10 @@ APK. For example, `updates/res/example.xml` replaces `res/example.xml`. Keep
 all changes needed since the pinned base in this directory. The build runs
 against a fresh copy of the baseline each time.
 
+The build applies the ZukiMix wordmark to the signed-in toolbar at every screen
+density. The browse header, feed spacing, and navigation use ZukiMix's palette
+and typography. The feed sections come from the native client.
+
 ```sh
 bash scripts/build-android.sh --base-apk /path/to/ZukiMix-Native-UI-9.47.52.apk --build-number 17
 ```

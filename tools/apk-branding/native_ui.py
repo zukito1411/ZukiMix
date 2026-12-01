@@ -26,6 +26,16 @@ PANEL = 0xFF1A1327
 BORDER = 0xFF342748
 MINI = 0xFF34244C
 
+# action_bar_logo_ringo2 and ytm_logo_ringo2 are separate resource groups.
+# The latter already holds our wordmark at the same density and dimensions.
+TOOLBAR_WORDMARKS = {
+    "res/XNN.png": "res/Zit.png",  # mdpi
+    "res/AhK.png": "res/Fnx.png",  # hdpi
+    "res/Fed.png": "res/s0B.png",  # xhdpi
+    "res/nn6.png": "res/RaE.png",  # xxhdpi
+    "res/NwV.png": "res/WGZ.png",  # xxxhdpi
+}
+
 DISCOVER_ICON = "M3,11 L12,4 L21,11 V19 Q21,20 20,20 H15 V14 H9 V20 H4 Q3,20 3,19 Z"
 LIBRARY_ICON = "M4,5 V19 M9,5 V19 M14,6 L19,19"
 SEARCH_ICON = "M17,10.5 A6.5,6.5 0,1 1,4 10.5 A6.5,6.5 0,1 1,17 10.5 M16,16 L20,20"
@@ -273,3 +283,40 @@ def native_layouts(apk, chunk_header, append_string_pool):
         edit_layout(filename, layout)
         result[filename] = layout.build()
     return result
+
+
+def signed_in_home_resources(apk, chunk_header, append_string_pool):
+    """Style the signed-in browse templates without changing their view hierarchy."""
+    background = attr(0x010100D4, "background", COLOR, PANEL)
+    side_padding = (
+        attr(0x010103B3, "paddingStart", DIMENSION, dp(16)),
+        attr(0x010103B4, "paddingEnd", DIMENSION, dp(16)),
+    )
+    section_title = (
+        attr(0x01010095, "textSize", DIMENSION, sp(22)),
+        attr(0x01010097, "textStyle", FLAGS, 1),
+        attr(0x01010098, "textColor", COLOR, INK),
+    )
+    edits = {
+        "res/dqN.xml": {0x7F0B0118: (background,)},  # Top-level browse app bar.
+        "res/khK.xml": {0x7F0B0118: (background,)},  # Alternate browse app bar.
+        "res/ZdA.xml": {0x7F0B0118: (background,)},  # Unlimited browse app bar.
+        "res/0q-.xml": {"gradient": (  # Backdrop above the first shelf.
+            attr(0x0101019D, "startColor", COLOR, 0xE8301C46),
+            attr(0x0101019E, "endColor", COLOR, 0xFF100C19),
+        )},
+        "res/K-X.xml": {0x7F0B024E: side_padding},  # Filter strip.
+        "res/k21.xml": {0x7F0B0211: side_padding, 0x7F0B0212: side_padding},  # Shelf rails.
+        "res/42v.xml": {0x7F0B0D96: section_title},  # Shelf title.
+        "res/msd.xml": {None: (  # Bottom tabs.
+            attr(0x7F0407E7, "tabSelectedTextColor", COLOR, LAVENDER, APP),
+            attr(0x7F0407EB, "tabTextColor", COLOR, MUTED, APP),
+        )},
+    }
+    resources = {destination: apk.read(source) for destination, source in TOOLBAR_WORDMARKS.items()}
+    for filename, targets in edits.items():
+        layout = AndroidXml(apk.read(filename), chunk_header, append_string_pool)
+        for target, values in targets.items():
+            layout.set(target, *values)
+        resources[filename] = layout.build()
+    return resources
