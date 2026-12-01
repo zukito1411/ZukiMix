@@ -3,7 +3,10 @@
 
   const catalog = window.MixCatalog;
   const {norm, trim, json, yearFrom, https, score, alternateTitle, alternateRecording, editionTerms} = catalog;
-  const storefronts = [['PH','Philippines'], ['US','United States'], ['GB','United Kingdom'], ['AU','Australia'], ['JP','Japan'], ['KR','South Korea']];
+  const storefronts = ['US', 'BR', 'GB', 'NG', 'IN', 'JP', 'AU', 'MX', 'DE', 'EG', 'KR', 'PH', 'ID', 'ZA'];
+  const searchPageSize = 7;
+  const artistPageSize = 2;
+  const chartSize = 50;
   const genreIds = {'Pop':14,'Rock':21,'Hip-hop':18,'Electronic':7,'R&B':15,'Jazz':11,'Country':6,
     'Classical':5,'Latin':12,'Blues':2,'Reggae':24,'Soundtracks':16};
   const validId = value => /^[1-9][0-9]{0,15}$/.test(String(value ?? ''));
@@ -51,13 +54,18 @@
       year:yearFrom(row.releaseDate), artist:artistRecord(row.artistId, trim(row.artistName), country)} : null;
   }
 
+  const songKey = item => norm(item.title) + '|' + norm(item.artist);
+
   function uniqueSongs(items) {
-    const unique = new Map();
-    for (const item of items) {
-      const key = norm(item.title) + '|' + norm(item.artist);
-      if (!unique.has(key)) unique.set(key, item);
-    }
-    return [...unique.values()];
+    const keys = new Set();
+    const ids = new Set();
+    return items.filter(item => {
+      const key = songKey(item);
+      if (keys.has(key) || ids.has(item.id)) return false;
+      keys.add(key);
+      ids.add(item.id);
+      return true;
+    });
   }
 
   function genreChartSong(row) {
@@ -67,21 +75,50 @@
       primaryGenreName:row.category?.attributes?.term, url:row.id?.label};
   }
 
-  async function chart(country, signal, genre) {
-    const genreId = genreIds[genre?.name];
+  async function storefrontResults(countries, load) {
+    const results = await Promise.allSettled(countries.map(load));
+    const available = results.filter(result => result.status === 'fulfilled');
+    if (countries.length && !available.length) throw Error('The music catalog did not respond.');
+    return available.map(result => result.value);
+  }
+
+  async function storefrontChart(country, genreId, signal) {
     const response = await json('/api/release-chart', {country, genre:genreId}, signal);
-    const rows = Array.isArray(response.feed?.entry) ? response.feed.entry.map(genreChartSong) : response.feed?.results;
+    const entries = response.feed?.entry;
+    const rows = Array.isArray(entries) ? entries.map(genreChartSong) : response.feed?.results ?? (entries ? [genreChartSong(entries)] : null);
     if (!Array.isArray(rows)) throw Error('The release chart returned no data.');
     return uniqueSongs(rows.map((row,index) => song(row, country, index + 1)).filter(Boolean)
       .filter(item => !alternateRecording(item)).map(item => ({...item, chartGenre:genreId})));
   }
 
+  async function chart(signal, genre) {
+    const genreId = genreIds[genre?.name];
+    const feeds = await storefrontResults(storefronts, country => storefrontChart(country, genreId, signal));
+    const totals = new Map();
+    const keysById = new Map();
+    for (const feed of feeds) {
+      for (const track of feed) {
+        if (!genreMatch(track, genre)) continue;
+        const key = keysById.get(track.id) || songKey(track);
+        keysById.set(track.id, key);
+        const entry = totals.get(key) || {track, points:0};
+        entry.points += Math.max(1, chartSize + 1 - track.rank);
+        if (track.rank < entry.track.rank) entry.track = track;
+        totals.set(key, entry);
+      }
+    }
+    return [...totals.values()].sort((a,b) => b.points - a.points || a.track.rank - b.track.rank)
+      .slice(0, chartSize).map(({track}, index) => ({...track, rank:index + 1}));
+  }
+
   function searchScore(track, query) {
     const direct = score({title:track.title, artist:track.artist}, query);
     const album = norm(track.album);
-    if (album && album === norm(query)) return Math.max(direct + 20, 125);
+    const term = norm(query);
+    if (album && album === term) return Math.max(direct + 20, 125);
     if (direct) return direct;
-    return album && score({title:album, artist:track.artist}, query) === 108 ? 60 : 0;
+    if (album && score({title:album, artist:track.artist}, query) === 108) return 60;
+    return track.matchedQuery === term ? 20 : 0;
   }
 
   async function store(path, parameters, signal) {
@@ -90,30 +127,66 @@
     return response.results;
   }
 
-  async function search(q, country, signal) {
-    const rows = await store('search', {q, country, kind:'songs'}, signal);
-    return uniqueSongs(rows.filter(row => row.kind === 'song').map(row => song(row, country)).filter(Boolean)
-      .filter(item => editionTerms.test(q) || !alternateRecording(item)));
+  async function search(q, page, signal) {
+    const start = page * searchPageSize;
+    const countries = storefronts.slice(start, start + searchPageSize);
+    const feeds = await storefrontResults(countries, async country => {
+      const rows = await store('search', {q, country}, signal);
+      const items = rows.filter(row => row.kind === 'song').map(row => song(row, country)).filter(Boolean);
+      const artists = rows.filter(row => row.wrapperType === 'artist')
+        .map(row => artistRecord(row.artistId, trim(row.artistName), country));
+      return {items, artists:artists.concat(items.map(artistOf))};
+    });
+    const candidates = uniqueSongs(feeds.flatMap(feed => feed.items).filter(item => editionTerms.test(q) || !alternateRecording(item)));
+    const result = {
+      items:candidates.filter(item => searchScore(item, q)),
+      artists:mergeArtists(feeds.flatMap(feed => feed.artists), q),
+      more:start + searchPageSize < storefronts.length
+    };
+    if (!result.items.length && result.more && !signal.aborted) {
+      const next = await search(q, page + 1, signal).catch(() => null);
+      if (next) {
+        result.items = next.items;
+        result.artists = mergeArtists([...result.artists, ...next.artists], q);
+        result.more = next.more;
+      }
+    }
+    // Storefront results can use a translated title or performer name.
+    if (!result.items.length) result.items = candidates.map(item => ({...item, matchedQuery:norm(q)}));
+    return result;
   }
 
-  async function artists(q, country, signal) {
-    const rows = await store('search', {q, country, kind:'artists'}, signal);
-    return rows.filter(row => row.wrapperType === 'artist').map(row => artistRecord(row.artistId, trim(row.artistName), country))
-      .filter(Boolean).filter(artist => score(artist, q)).sort((first, second) => score(second, q) - score(first, q));
+  function mergeArtists(artists, query) {
+    const matches = new Map();
+    for (const artist of artists) {
+      if (artist && score(artist, query) && !matches.has(artist.id)) matches.set(artist.id, artist);
+    }
+    return [...matches.values()].sort((a,b) => score(b, query) - score(a, query));
   }
 
   function artistOf(track) {
     return track?.source === 'Apple Music' ? artistRecord(track.artistId, track.artist, track.releaseCountry) : null;
   }
 
-  async function collection(entry, kind, artistPage, signal) {
-    const rows = await store('lookup', {id:entry.id.slice(6), kind, country:entry.country}, signal);
-    const profile = artistPage ? rows.find(row => row.wrapperType === 'artist' && 'apple:' + row.artistId === entry.id) : null;
+  async function collection(entry, kind, artistPage, page, signal) {
+    const originatingStore = storefronts.includes(entry.country) ? entry.country : storefronts[0];
+    const countries = [originatingStore, ...storefronts.filter(country => country !== originatingStore)];
+    const start = page * artistPageSize;
+    const lookup = artistPage ? countries.slice(start, start + artistPageSize) : [originatingStore];
+    const feeds = await storefrontResults(lookup, async country => {
+      const rows = await store('lookup', {id:entry.id.slice(6), kind, country}, signal);
+      return {rows, country};
+    });
+    const profile = artistPage ? feeds.flatMap(feed => feed.rows)
+      .find(row => row.wrapperType === 'artist' && 'apple:' + row.artistId === entry.id) : null;
     const creditedName = trim(profile?.artistName);
-    if (kind === 'albums') return {items:rows.filter(row => row.wrapperType === 'collection' && row.collectionType === 'Album')
-      .map(row => album(row, entry.country)).filter(Boolean).filter(item => !alternateTitle(item.title)), more:false, creditedName};
-    const recordings = rows.filter(row => row.kind === 'song').map(row => song(row, entry.country)).filter(Boolean);
-    return {items:artistPage ? uniqueSongs(recordings.filter(item => !alternateRecording(item))) : recordings, more:false, creditedName};
+    const more = artistPage && start + artistPageSize < countries.length;
+    if (kind === 'albums') return {items:feeds.flatMap(({rows, country}) => rows
+      .filter(row => row.wrapperType === 'collection' && row.collectionType === 'Album')
+      .map(row => album(row, country))).filter(Boolean).filter(item => !alternateTitle(item.title)), more, creditedName};
+    const recordings = feeds.flatMap(({rows, country}) => rows.filter(row => row.kind === 'song')
+      .map(row => song(row, country))).filter(Boolean);
+    return {items:artistPage ? uniqueSongs(recordings.filter(item => !alternateRecording(item))) : recordings, more, creditedName};
   }
 
   function sameRecording(release, audio) {
@@ -142,7 +215,7 @@
       byCredit.get(recording).push(track);
     }
     const duplicates = new Set();
-    const merged = official.map(release => {
+    const merged = uniqueSongs(official).map(release => {
       const credit = key(release.title, release.artist);
       const matches = (byCredit.get(credit) || []).filter(track => sameRecording(release, track));
       for (const track of matches) duplicates.add(track.id);
@@ -168,5 +241,5 @@
     return found;
   }
 
-  window.ZukiReleases = {storefronts, chart, search, artists, artistOf, collection, findAudio, withAudio, genreMatch, searchScore};
+  window.ZukiReleases = {chart, search, mergeArtists, artistOf, collection, findAudio, withAudio, genreMatch, searchScore};
 })();

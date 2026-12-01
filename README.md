@@ -6,8 +6,8 @@ ZukiMix is a free music discovery and listening app for Android. The mini player
 
 ## Find music
 
-- **Discover** shows one regional top songs chart and starts with the Philippines. Choose a country or genre to see its chart.
-- **Search** puts official releases first in a single list. Tap an artist to see their albums and songs. When ZukiMix finds the same recording in a supported audio source, it plays the full track in the app.
+- **Discover** shows one worldwide chart assembled from Apple charts across multiple markets. Choose a genre to narrow the chart.
+- **Search** combines Apple storefronts across the Americas, Europe, Africa, Asia, and Oceania. Official releases appear first. **Show more** expands the results. Tap an artist to see their albums and songs. When ZukiMix finds the same recording in a supported audio source, it plays the full track in the app.
 - Search also includes public audio from Audius, Free Music Archive, Netlabels, and Musopen. **All genres** includes artist-authorized concerts from the Live Music Archive. **All genres** and **All decades** together also include Wikimedia Commons. Archive and Commons recordings show their license or streaming terms in **Source details**.
 - **Radio** plays public live stations from Radio Browser, including Top 40, with HTTPS audio streams and supported HLS playlists. Availability varies by location and broadcaster.
 

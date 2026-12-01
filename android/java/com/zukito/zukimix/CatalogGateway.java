@@ -39,18 +39,17 @@ final class CatalogGateway {
                         return response(read(top + "/genre=" + genre + "/json", "itunes"));
                     }
                     try {
-                        return response(read(APPLE_CHARTS + "/api/v2/" + country + "/music/most-played/50/songs.json"));
-                    } catch (IOException ignored) {
                         return response(read(top + "/json", "itunes"));
+                    } catch (IOException ignored) {
+                        return response(read(APPLE_CHARTS + "/api/v2/" + country + "/music/most-played/50/songs.json"));
                     }
                 }
                 case "/api/release-search": {
                     String query = param(request, "q", 120);
                     if (query.isEmpty()) return error(400, "Bad Request");
-                    boolean artists = "artists".equals(param(request, "kind", 10));
                     return apple(new Uri.Builder().path("/search").appendQueryParameter("term", query)
-                            .appendQueryParameter("entity", artists ? "musicArtist" : "song")
-                            .appendQueryParameter("limit", artists ? "15" : "100"), request);
+                            .appendQueryParameter("media", "music").appendQueryParameter("entity", "song,musicArtist")
+                            .appendQueryParameter("limit", "35"), request);
                 }
                 case "/api/release-lookup": {
                     String id = param(request, "id", 17);
@@ -108,7 +107,7 @@ final class CatalogGateway {
 
     private static String storefront(Uri request) {
         String country = param(request, "country", 3).toUpperCase(Locale.ROOT);
-        return country.matches("PH|US|GB|AU|JP|KR") ? country : "PH";
+        return country.matches("US|BR|GB|NG|IN|JP|AU|MX|DE|EG|KR|PH|ID|ZA") ? country : "US";
     }
 
     private static WebResourceResponse apple(Uri.Builder route, Uri request) throws IOException {
