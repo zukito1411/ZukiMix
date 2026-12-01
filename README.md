@@ -2,6 +2,8 @@
 
 ZukiMix is a free music discovery and listening app for Android. Tap a track to play it and queue the songs in the current list. The mini player opens the full controls for seeking, repeat, and the queue. Liked tracks, named playlists, and listening history are stored on the device.
 
+[Download the latest ZukiMix APK](https://github.com/zukito1411/ZukiMix/releases/latest)
+
 ## Find music
 
 - **Discover** shows Audius trending charts by week, month, or all time and the latest free releases. Use the genre and decade filters to browse specific styles and periods.
