@@ -54,10 +54,18 @@ final class Track {
         try {
             fields.put("id", id).put("title", title).put("artist", artist).put("source", source)
                     .put("genre", text(value, "genre", 120)).put("year", value.optInt("year"))
+                    .put("album", text(value, "album", 190))
                     .put("duration", Math.max(0, Math.min(86400, value.optInt("duration"))))
                     .put("live", live).put("cover", https(value, "cover")).put("page", https(value, "page"))
                     .put("license", text(value, "license", 80)).put("licenseUrl", https(value, "licenseUrl"));
             if (!"Audius".equals(source)) fields.put("stream", stream);
+            else {
+                String artistId = text(value, "artistId", 31);
+                if (artistId.matches("[A-Za-z0-9]{3,30}")) {
+                    fields.put("artistId", artistId).put("artistCover", https(value, "artistCover"))
+                            .put("artistHandle", text(value, "artistHandle", 70));
+                }
+            }
         } catch (JSONException ignored) {
             return null;
         }

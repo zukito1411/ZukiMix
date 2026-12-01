@@ -31,6 +31,33 @@ final class CatalogGateway {
                     String path = trackPath(request);
                     return response(readWithFallback(AUDIUS, AUDIUS_MIRROR, path));
                 }
+                case "/api/artists": {
+                    String query = param(request, "q", 120);
+                    return query.isEmpty() ? error(400, "Bad Request") : audius(audiusRoute("/users/search", 12)
+                            .appendQueryParameter("query", query));
+                }
+                case "/api/artist": {
+                    String id = param(request, "id", 31);
+                    if (!id.matches("[A-Za-z0-9]{3,30}")) return error(400, "Bad Request");
+                    boolean albums = "albums".equals(param(request, "section", 10));
+                    int count = albums ? 12 : 32;
+                    Uri.Builder route = audiusRoute("/users/" + id + (albums ? "/albums" : "/tracks"), count)
+                            .appendQueryParameter("offset", Integer.toString(offset(request, count, 99)));
+                    if (!albums) route.appendQueryParameter("sort_method", "release_date").appendQueryParameter("sort_direction", "desc");
+                    return audius(route);
+                }
+                case "/api/audius-albums": {
+                    boolean latest = "latest".equals(param(request, "view", 10));
+                    Uri.Builder route = audiusRoute(latest ? "/playlists/new-releases" : "/playlists/trending", 12)
+                            .appendQueryParameter("type", "album");
+                    if (!latest) route.appendQueryParameter("time", chartRange(request)).appendQueryParameter("omit_tracks", "true");
+                    return audius(route);
+                }
+                case "/api/audius-album": {
+                    String id = param(request, "id", 31);
+                    if (!id.matches("[A-Za-z0-9]{3,30}")) return error(400, "Bad Request");
+                    return audius(audiusRoute("/playlists/" + id + "/tracks", 0));
+                }
                 case "/api/albums":
                     return response(read(ARCHIVE + albumSearch(request)));
                 case "/api/album":
@@ -51,18 +78,28 @@ final class CatalogGateway {
     private static String trackPath(Uri request) {
         String view = param(request, "view", 20);
         if (!"latest".equals(view) && !"search".equals(view)) view = "trending";
-        Uri.Builder route = new Uri.Builder().path("/tracks/" + view)
-                .appendQueryParameter("app_name", "ZukiMix")
-                .appendQueryParameter("limit", "32")
+        Uri.Builder route = audiusRoute("/tracks/" + view, 32)
                 .appendQueryParameter("offset", Integer.toString(offset(request, 32, 20)));
         String genre = param(request, "genre", 50);
         if (!genre.isEmpty()) route.appendQueryParameter("genre", genre);
-        if ("trending".equals(view)) {
-            String range = param(request, "range", 12);
-            route.appendQueryParameter("time", "month".equals(range) || "allTime".equals(range) ? range : "week");
-        }
+        if ("trending".equals(view)) route.appendQueryParameter("time", chartRange(request));
         if ("search".equals(view)) route.appendQueryParameter("query", param(request, "q", 120));
         return route.build().toString();
+    }
+
+    private static String chartRange(Uri request) {
+        String range = param(request, "range", 12);
+        return "month".equals(range) || "allTime".equals(range) ? range : "week";
+    }
+
+    private static Uri.Builder audiusRoute(String path, int count) {
+        Uri.Builder route = new Uri.Builder().path(path).appendQueryParameter("app_name", "ZukiMix");
+        if (count > 0) route.appendQueryParameter("limit", Integer.toString(count));
+        return route;
+    }
+
+    private static WebResourceResponse audius(Uri.Builder route) throws IOException {
+        return response(readWithFallback(AUDIUS, AUDIUS_MIRROR, route.build().toString()));
     }
 
     private static String albumSearch(Uri request) {

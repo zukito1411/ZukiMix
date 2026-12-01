@@ -10,12 +10,23 @@ import android.content.SharedPreferences;
 import android.os.Build;
 import android.view.View;
 import android.widget.RemoteViews;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 
 public final class ZukiMixWidget extends AppWidgetProvider {
+    static final String PINNED = "com.zukito.zukimix.WIDGET_PINNED";
     private static boolean playing;
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        if (PINNED.equals(intent.getAction())) {
+            Toast.makeText(context, "ZukiMix player added to Home.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        super.onReceive(context, intent);
+    }
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {

@@ -15,6 +15,7 @@
   const trim = (value, length = 180) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, length) : '';
   const norm = value => trim(value).toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const list = value => Array.isArray(value) ? value : [];
+  const audiusId = value => typeof value === 'string' && /^[a-z0-9]{3,30}$/i.test(value);
   const yearFrom = value => Number((String(value || '').match(/\b(?:18|19|20)\d{2}\b/) || [0])[0]);
   const inEra = (item, era) => !era || item.year >= Number(era) && item.year < Number(era) + 10;
   const genreMatch = (item, genre) => !genre?.radio || [genre.name, genre.audius, genre.radio].some(term =>
@@ -39,29 +40,86 @@
     return response.json();
   }
 
+  async function audiusRows(path, parameters, signal) {
+    const {data} = await json(path, parameters, signal);
+    if (!Array.isArray(data)) throw Error('Audius returned an invalid catalog.');
+    return data;
+  }
+
+  function normalizeArtist(user) {
+    if (!user || !audiusId(user.id) || user.is_deactivated || user.is_available === false) return null;
+    const title = trim(user.name) || trim(user.handle);
+    return title ? {id:user.id, title, handle:trim(user.handle, 70),
+      cover:https(user.profile_picture?.['480x480'] || user.profile_picture?.['150x150'])} : null;
+  }
+
+  function normalizeRelease(release) {
+    if (!release || !audiusId(release.id) || release.is_album !== true || release.is_private || release.is_delete ||
+        release.is_scheduled_release || release.is_stream_gated || release.access?.stream === false || !release.track_count) return null;
+    const title = trim(release.playlist_name);
+    const artist = normalizeArtist(release.user);
+    return title ? {id:release.id, title, artist, year:yearFrom(release.release_date || release.created_at),
+      cover:https(release.artwork?.['480x480'] || release.artwork?.['150x150'])} : null;
+  }
+
   function normalizeAudius(track) {
-    if (!track || !/^[a-z0-9]{3,30}$/i.test(track.id || '') || track.is_stream_gated || track.is_streamable !== true ||
+    if (!track || !audiusId(track.id) || track.is_stream_gated || track.is_streamable !== true ||
         track.access?.stream === false || track.is_unlisted || track.is_delete || track.is_available === false ||
         track.is_scheduled_release || /^(?:spoken word|podcasts?|audiobook)$/i.test(track.genre || '')) return null;
     const title = trim(track.title);
     const duration = Number(track.duration);
     if (!title || !Number.isFinite(duration) || duration <= 0) return null;
-    const artist = trim(track.user?.name || track.user?.handle) || 'Unknown artist';
+    const creator = normalizeArtist(track.user);
+    const artist = creator?.title || trim(track.user?.name || track.user?.handle) || 'Unknown artist';
     const published = Date.parse(track.release_date || track.created_at) || 0;
     if (published > Date.now()) return null;
     const permalink = typeof track.permalink === 'string' && /^\/[\w.%~-]+\/[\w.%~-]+$/.test(track.permalink) ?
       'https://audius.co' + track.permalink : '';
-    return {id:'audius:' + track.id, title, artist, genre:trim(track.genre, 100), duration:Math.floor(duration),
+    return {id:'audius:' + track.id, title, artist, artistId:creator?.id, artistHandle:creator?.handle, artistCover:creator?.cover,
+      album:trim(track.album_backlink?.playlist_name), genre:trim(track.genre, 100), duration:Math.floor(duration),
       year:yearFrom(track.release_date || track.created_at), published, cover:https(track.artwork?.['480x480'] || track.artwork?.['150x150']),
       source:'Audius', page:permalink, popularity:Number(track.play_count) || 0};
   }
 
   async function audius(view, query, genre, range, page, signal) {
     if (genre?.radio && !genre.audius) return {items:[], more:false};
-    const data = await json('/api/tracks', {view, q:query, genre:genre?.audius, range, page}, signal);
-    const rows = data.data;
-    if (!Array.isArray(rows)) throw Error('Audius returned an invalid catalog.');
+    const rows = await audiusRows('/api/tracks', {view, q:query, genre:genre?.audius, range, page}, signal);
     return {items:rows.map(normalizeAudius).filter(Boolean), more:rows.length >= 32};
+  }
+
+  function artistOf(track) {
+    if (track?.source !== 'Audius' || !audiusId(track.artistId)) return null;
+    return {id:track.artistId, title:track.artist, handle:track.artistHandle, cover:track.artistCover || track.cover};
+  }
+
+  function artistMatches(artist, query) {
+    const title = score(artist, query);
+    const handle = artist.handle ? score({title:artist.handle}, query) : 0;
+    return Math.max(title, handle);
+  }
+
+  async function artists(query, signal) {
+    const rows = await audiusRows('/api/artists', {q:query}, signal);
+    const matches = rows.filter(user => user && (user.track_count !== 0 || user.album_count > 0))
+      .map(normalizeArtist).filter(Boolean).filter(artist => artistMatches(artist, query));
+    return matches.sort((a,b) => artistMatches(b, query) - artistMatches(a, query));
+  }
+
+  async function featuredAlbums(view, range, signal) {
+    const rows = await audiusRows('/api/audius-albums', {view, range}, signal);
+    return rows.map(normalizeRelease).filter(Boolean);
+  }
+
+  async function artistMusic(id, section, page, signal) {
+    const rows = await audiusRows('/api/artist', {id, section, page}, signal);
+    const albums = section === 'albums';
+    return {items:rows.map(albums ? normalizeRelease : normalizeAudius).filter(Boolean), more:rows.length >= (albums ? 12 : 32)};
+  }
+
+  async function releaseTracks(release, signal) {
+    const rows = await audiusRows('/api/audius-album', {id:release.id}, signal);
+    return {items:rows.map(normalizeAudius).filter(Boolean).map(track => ({...track, album:release.title,
+      cover:track.cover || release.cover})), more:false};
   }
 
   function openLicense(value) {
@@ -151,5 +209,6 @@
   }
 
   window.MixCatalog = {genres, radioGenres, decades, norm, https, inEra, genreMatch, score, merge, audius, archive, stations,
+    artists, artistOf, featuredAlbums, artistMusic, releaseTracks,
     classics: () => json('/classics.json')};
 })();

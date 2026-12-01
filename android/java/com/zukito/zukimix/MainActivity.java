@@ -1,12 +1,17 @@
 package com.zukito.zukimix;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.pm.PackageManager;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
@@ -14,6 +19,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.WindowInsets;
 import android.webkit.WebMessage;
 import android.webkit.WebMessagePort;
@@ -35,6 +41,7 @@ public final class MainActivity extends Activity {
     private static final String HOST = "mix.zuki.invalid";
     private static final Uri ORIGIN = Uri.parse("https://" + HOST);
     private static final String HOME = ORIGIN + "/index.html";
+    private static final int PLAYBACK_NOTIFICATIONS = 21;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
@@ -46,6 +53,7 @@ public final class MainActivity extends Activity {
     private WebMessagePort uiPort;
     private PlaybackService service;
     private boolean bound;
+    private boolean askingForNotifications;
     private String previousState;
     private final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
@@ -59,6 +67,7 @@ public final class MainActivity extends Activity {
     @SuppressLint("SetJavaScriptEnabled")
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        PlaybackService.createNotificationChannel(getSystemService(NotificationManager.class));
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         FrameLayout content = new FrameLayout(this);
         content.setBackgroundColor(0xff100c19);
@@ -147,6 +156,7 @@ public final class MainActivity extends Activity {
         web.postWebMessage(new WebMessage("zukimix", new WebMessagePort[]{ports[1]}), ORIGIN);
         previousState = null;
         sendState();
+        sendDeviceSettings();
     }
 
     private void handle(String action, JSONObject payload) {
@@ -161,14 +171,14 @@ public final class MainActivity extends Activity {
                 }
                 return;
             case "queue":
-                startPlayback(new Intent(this, PlaybackService.class).setAction(PlaybackService.OPEN)
-                        .putExtra("queue", payload.toString()));
+                if (startPlayback(new Intent(this, PlaybackService.class).setAction(PlaybackService.OPEN)
+                        .putExtra("queue", payload.toString()))) requestNotifications(false);
                 return;
             case "widget":
-                AppWidgetManager widgets = AppWidgetManager.getInstance(this);
-                if (Build.VERSION.SDK_INT >= 26 && widgets != null && widgets.isRequestPinAppWidgetSupported()
-                        && widgets.requestPinAppWidget(new ComponentName(this, ZukiMixWidget.class), null, null)) return;
-                Toast.makeText(this, "Choose ZukiMix player from your home screen’s widgets.", Toast.LENGTH_LONG).show();
+                pinWidget();
+                return;
+            case "notifications":
+                requestNotifications(true);
                 return;
             case "toggle":
                 if (service != null && service.isStartingOrPlaying()) {
@@ -182,8 +192,10 @@ public final class MainActivity extends Activity {
             case "next":
             case "previous":
             case "skip":
-                startPlayback(new Intent(this, PlaybackService.class).setAction("mix:" + action)
-                        .putExtra("data", payload.toString()));
+                if (startPlayback(new Intent(this, PlaybackService.class).setAction("mix:" + action)
+                        .putExtra("data", payload.toString())) && "play".equals(action) && service != null && service.hasTrack()) {
+                    requestNotifications(false);
+                }
                 return;
             case "pause":
             case "repeat":
@@ -196,13 +208,108 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void startPlayback(Intent intent) {
+    private boolean startPlayback(Intent intent) {
         try {
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent);
             else startService(intent);
+            return true;
         } catch (IllegalStateException | SecurityException ignored) {
             Toast.makeText(this, "Keep ZukiMix open to start playback.", Toast.LENGTH_SHORT).show();
+            return false;
         }
+    }
+
+    private boolean needsNotificationPermission() {
+        return Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean canAskForNotifications() {
+        return needsNotificationPermission() && (!getPreferences(MODE_PRIVATE).getBoolean("askedForNotifications", false)
+                || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS));
+    }
+
+    private void requestNotifications(boolean manual) {
+        if (askingForNotifications) return;
+        boolean asked = getPreferences(MODE_PRIVATE).getBoolean("askedForNotifications", false);
+        if (needsNotificationPermission() && (!asked || manual && canAskForNotifications())) {
+            askingForNotifications = true;
+            getPreferences(MODE_PRIVATE).edit().putBoolean("askedForNotifications", true).apply();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, PLAYBACK_NOTIFICATIONS);
+        } else if (manual) {
+            openNotificationSettings();
+        }
+    }
+
+    private boolean playbackChannelBlocked(NotificationManager manager) {
+        if (Build.VERSION.SDK_INT < 26) return false;
+        NotificationChannel channel = manager.getNotificationChannel(PlaybackService.CHANNEL);
+        return channel != null && channel.getImportance() == NotificationManager.IMPORTANCE_NONE;
+    }
+
+    private void openNotificationSettings() {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        Intent appDetails = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+        if (Build.VERSION.SDK_INT < 26) {
+            startActivity(appDetails);
+            return;
+        }
+        Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+        if (manager.areNotificationsEnabled() && playbackChannelBlocked(manager)) {
+            intent.setAction(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, PlaybackService.CHANNEL);
+        }
+        try { startActivity(intent); }
+        catch (ActivityNotFoundException ignored) { startActivity(appDetails); }
+    }
+
+    private static boolean canPinWidget(AppWidgetManager widgets) {
+        return Build.VERSION.SDK_INT >= 26 && widgets != null && widgets.isRequestPinAppWidgetSupported();
+    }
+
+    private void pinWidget() {
+        AppWidgetManager widgets = AppWidgetManager.getInstance(this);
+        if (canPinWidget(widgets)) {
+            Intent pinned = new Intent(this, ZukiMixWidget.class).setAction(ZukiMixWidget.PINNED);
+            PendingIntent callback = PendingIntent.getBroadcast(this, 22, pinned, PendingIntent.FLAG_IMMUTABLE);
+            try {
+                if (widgets.requestPinAppWidget(new ComponentName(this, ZukiMixWidget.class), null, callback)) return;
+            } catch (IllegalStateException | SecurityException ignored) { /* The launcher may require the widget picker. */ }
+        }
+        Toast.makeText(this, "Touch and hold a blank spot on Home, then choose Widgets → ZukiMix player.", Toast.LENGTH_LONG).show();
+    }
+
+    private void sendDeviceSettings() {
+        if (uiPort == null) return;
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        AppWidgetManager widgets = AppWidgetManager.getInstance(this);
+        try {
+            JSONObject status = new JSONObject()
+                    .put("notifications", manager.areNotificationsEnabled() && !playbackChannelBlocked(manager))
+                    .put("canAskForNotifications", canAskForNotifications())
+                    .put("canPinWidget", canPinWidget(widgets))
+                    .put("widgetCount", widgets == null ? 0 : widgets.getAppWidgetIds(new ComponentName(this, ZukiMixWidget.class)).length);
+            uiPort.postMessage(new WebMessage(new JSONObject().put("device", status).toString()));
+        } catch (JSONException ignored) {}
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == PLAYBACK_NOTIFICATIONS) {
+            askingForNotifications = false;
+            refreshDeviceSettings();
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) refreshDeviceSettings();
+    }
+
+    private void refreshDeviceSettings() {
+        sendDeviceSettings();
+        if (service != null) service.refreshNotification();
     }
 
     private void sendState() {

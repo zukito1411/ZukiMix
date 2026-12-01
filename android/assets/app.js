@@ -16,6 +16,7 @@
     heart:'<path d="M12 20S3.5 14.5 3.5 9a4.5 4.5 0 0 1 8.5-2 4.5 4.5 0 0 1 8.5 2c0 5.5-8.5 11-8.5 11Z"/>',
     more:'<path d="M5 12h.01m7 0h.01m7 0h.01" stroke-width="3.5"/>',
     music:'<path d="M10 17V6l9-2v11"/><ellipse cx="7" cy="17" rx="3" ry="2"/><ellipse cx="16" cy="15" rx="3" ry="2"/>',
+    artist:'<circle cx="12" cy="8" r="3.5"/><path d="M4.5 20v-1.5a4 4 0 0 1 4-4h7a4 4 0 0 1 4 4V20"/>',
     shuffle:'<path d="M3 7h2c5 0 7 10 12 10h4m-3-3 3 3-3 3M3 17h2c2 0 3-2 4-3m4-4c1-2 3-3 4-3h4m-3-3 3 3-3 3"/>',
     repeat:'<path d="M20 8H7a4 4 0 0 0-4 4m14-7 3 3-3 3M4 16h13a4 4 0 0 0 4-4m-14 7-3-3 3-3"/>',
     queue:'<path d="M3 6h18M3 11h13M3 16h8"/><path fill="currentColor" stroke="none" d="M15 14v7l6-3.5z"/>',
@@ -35,12 +36,18 @@
     ['classical','Classical'], ['bass','Bass boost']];
   const tabs = [['discover','Discover','home'], ['search','Search','search'], ['radio','Radio','radio'], ['library','Library','library']];
   const items = new Map();
+  const artists = new Map();
+  const albums = new Map();
+  const details = [];
   let media = {status:'idle', queue:[]};
+  let device;
   let port;
   let searchTimer;
   let noticeTimer;
   let request;
+  let collectionsRequest;
   let view;
+  let browseScroll = 0;
   let scrubbing = false;
   let playerKey = '';
   let showQueue = false;
@@ -82,8 +89,15 @@
     if (port) port.close();
     port = event.ports[0];
     port.onmessage = message => {
+      let payload;
+      try { payload = JSON.parse(message.data); } catch (_) { return; }
+      if (payload.device) {
+        device = payload.device;
+        updateSettings();
+        return;
+      }
       const before = media;
-      try { media = JSON.parse(message.data); } catch (_) { return; }
+      media = payload;
       const playing = media.track;
       if (playing && media.status === 'playing' && recent[0]?.id !== playing.id) {
         recent = [playing, ...recent.filter(track => track.id !== playing.id)].slice(0, 60);
@@ -113,10 +127,10 @@
     return '<button type="button" class="' + className + '" aria-label="' + esc(label) + '" data-action="' + key + '"' +
       (value === undefined ? '' : ' data-value="' + esc(value) + '"') + '>' + icon(name) + '</button>';
   }
-  function artwork(track, eager = false) {
+  function artwork(track, eager = false, glyph = track.live ? 'radio' : 'music') {
     const source = catalog.https(track.cover);
     const shade = Array.from(track.title).reduce((sum, char) => sum + char.codePointAt(0), 0) % 4;
-    return '<span class="cover tone-' + shade + '" aria-hidden="true">' + icon(track.live ? 'radio' : 'music') +
+    return '<span class="cover tone-' + shade + '" aria-hidden="true">' + icon(glyph) +
       (source ? '<img ' + (eager ? '' : 'loading="lazy" ') + 'decoding="async" src="' + esc(source) + '" alt="">' : '') + '</span>';
   }
   function tabBar() {
@@ -146,7 +160,7 @@
   }
   function renderScreen(moveTop = false) {
     tabBar();
-    const main = $('main');
+    const main = $('browse');
     if (state.tab === 'discover') {
       main.innerHTML = '<div class="page-head"><h1>Discover</h1></div>' +
         segments([['trending','Trending'], ['latest','New releases'], ['eras','By decade']], state.mode, 'mode') +
@@ -162,10 +176,10 @@
           '</select></label>' : '') +
         (state.mode === 'eras' && state.era && Number(state.era) >= 1930 ? action(state.era + 's radio', 'era-radio', state.era, 'text-button', icon('radio')) :
           state.mode === 'trending' && !state.genre ? action('Top 40 radio', 'top-radio', undefined, 'text-button', icon('radio')) : '') +
-        '</div><div id="music-list"></div>';
+        '</div><div id="collections"></div><div id="music-list"></div>';
     } else if (state.tab === 'search') {
       main.innerHTML = '<div class="page-head"><h1>Search</h1></div>' + searchBox(state.query, 'Songs or artists') +
-        genres(state.searchGenre) + '<div class="filters">' + eraSelect(state.searchEra) + '</div><div id="music-list"></div>';
+        genres(state.searchGenre) + '<div class="filters">' + eraSelect(state.searchEra) + '</div><div id="collections"></div><div id="music-list"></div>';
     } else if (state.tab === 'radio') {
       main.innerHTML = '<div class="page-head"><h1>Radio</h1><p>Live stations by genre and decade</p></div>' +
         searchBox(state.stationSearch, 'Find a station') + genres(state.radioGenre, true) +
@@ -179,6 +193,7 @@
         '<div id="music-list"></div>';
     }
     if (moveTop) window.scrollTo(0, 0);
+    renderCollections();
     renderList();
   }
 
@@ -209,11 +224,11 @@
 
   function trackRow(track, index, ranked) {
     items.set(track.id, track);
-    const details = track.live ? [track.artist, 'Live'] : [track.artist, track.year, track.source];
+    const metadata = track.live ? [track.artist, 'Live'] : [track.artist, track.album, track.year, track.source];
     return '<li class="track' + (media.track?.id === track.id ? ' current' : '') + '" data-track="' + esc(track.id) + '">' +
       '<button type="button" class="track-main" data-action="track" data-value="' + esc(track.id) + '">' +
       (ranked ? '<span class="rank">' + (index + 1) + '</span>' : '') + artwork(track) +
-      '<span class="track-copy"><strong>' + esc(track.title) + '</strong><small>' + details.filter(Boolean).map(esc).join(' · ') + '</small></span>' +
+      '<span class="track-copy"><strong>' + esc(track.title) + '</strong><small>' + metadata.filter(Boolean).map(esc).join(' · ') + '</small></span>' +
       (!track.live && track.duration ? '<span class="length">' + format(track.duration) + '</span>' : '') +
       '</button>' + iconButton('more', 'Options for ' + track.title, 'menu', track.id) + '</li>';
   }
@@ -256,10 +271,13 @@
     document.querySelectorAll('.track[data-track]').forEach(row => row.classList.toggle('current', row.dataset.track === media.track?.id));
   }
 
-  function startView() {
+  function startView(openExactArtist = false) {
     if (request) request.abort();
+    if (collectionsRequest) collectionsRequest.abort();
     request = null;
+    collectionsRequest = null;
     view = null;
+    renderCollections();
     if (state.tab === 'library') { renderList(); return; }
     const filter = options();
     const key = JSON.stringify(filter);
@@ -270,6 +288,7 @@
       return;
     }
     fetchView(false);
+    loadCollections(view, openExactArtist);
   }
 
   async function fetchView(append) {
@@ -321,12 +340,193 @@
     current.failures = failures;
     current.busy = false;
     renderList();
+    renderCollections();
+  }
+
+  function collectionSection(title, rows, kind, extra = '') {
+    const cards = rows.map(entry => {
+      const isArtist = kind === 'artist';
+      (isArtist ? artists : albums).set(entry.id, entry);
+      const description = isArtist ? (entry.handle ? '@' + entry.handle : '') : [entry.artist?.title, entry.year].filter(Boolean).join(' · ');
+      return '<li><button type="button" class="collection-card ' + kind + '-card" data-action="open-' + kind + '" data-value="' +
+        esc(entry.id) + '">' + artwork(entry, false, isArtist ? 'artist' : 'music') +
+        '<span class="track-copy"><strong>' + esc(entry.title) + '</strong>' +
+        (description ? '<small>' + esc(description) + '</small>' : '') + '</span></button></li>';
+    }).join('');
+    return '<section class="music-collection" aria-label="' + esc(title) + '"><div class="section-title"><h2>' + esc(title) + '</h2></div>' +
+      (cards ? '<ul class="collection-rail">' + cards + '</ul>' : '') + extra + '</section>';
+  }
+
+  function renderCollections() {
+    const root = $('collections');
+    if (!root) return;
+    let content = '';
+    if (view?.filter.tab === 'search' && view.filter.q) {
+      if (view.artists?.length) content = collectionSection('Artists', view.artists, 'artist');
+      else if (view.artistError) content = '<p class="state" role="status">Artist search is temporarily unavailable.</p>';
+      else if (view.artistLoading) content = '<p class="state" role="status">Finding artists…</p>';
+    } else if (view?.filter.tab === 'discover' && view.filter.mode !== 'eras') {
+      const featured = new Map();
+      for (const track of view.items) {
+        const artist = catalog.artistOf(track);
+        if (artist && !featured.has(artist.id)) featured.set(artist.id, artist);
+        if (featured.size === 10) break;
+      }
+      const latest = view.filter.mode === 'latest';
+      if (featured.size) content += collectionSection(latest ? 'Artists with new tracks' : 'Trending artists', [...featured.values()], 'artist');
+      if (view.albums?.length) content += collectionSection(latest ? 'New albums' : 'Trending albums', view.albums, 'album');
+    }
+    if (root.innerHTML === content) return;
+    const scrolls = new Map([...root.querySelectorAll('section')].map(section => [section.getAttribute('aria-label'), section.querySelector('ul')?.scrollLeft || 0]));
+    root.innerHTML = content;
+    root.querySelectorAll('section').forEach(section => { section.querySelector('ul').scrollLeft = scrolls.get(section.getAttribute('aria-label')) || 0; });
+  }
+
+  async function loadCollections(current, openExactArtist) {
+    const {tab, mode, q, genre, era, range} = current.filter;
+    const search = tab === 'search' && Boolean(q);
+    const discover = tab === 'discover' && mode !== 'eras' && !genre.radio;
+    if (!search && !discover) return;
+    const controller = new AbortController();
+    collectionsRequest = controller;
+    const deadline = setTimeout(() => controller.abort(), 14500);
+    current.artistLoading = search;
+    renderCollections();
+    try {
+      if (search) current.artists = await catalog.artists(q, controller.signal);
+      else current.albums = await catalog.featuredAlbums(mode, range, controller.signal);
+    } catch (_) {
+      current.artistError = search;
+    } finally {
+      clearTimeout(deadline);
+      current.artistLoading = false;
+    }
+    if (view !== current) return;
+    renderCollections();
+    if (search && openExactArtist && !genre.radio && !era && state.query.trim() === q && !currentDetail() && !$('menu').open && !$('player').open) {
+      const exact = current.artists?.filter(artist => [artist.title, artist.handle].some(name => catalog.norm(name) === catalog.norm(q)));
+      if (exact?.length === 1) openDetail('artist', exact[0]);
+    }
+  }
+
+  const currentDetail = () => details[details.length - 1];
+  const newPage = () => ({items:[], page:-1, more:true, busy:false, error:false, request:null});
+
+  function openDetail(kind, entry) {
+    if (!entry) return;
+    const previous = currentDetail();
+    if (previous?.kind === kind && previous.entry.id === entry.id) return;
+    if (previous) previous.scroll = window.scrollY;
+    else browseScroll = window.scrollY;
+    const existing = details.findIndex(page => page.kind === kind && page.entry.id === entry.id);
+    if (existing !== -1) {
+      while (details.length > existing + 1) cancelDetail(details.pop());
+      renderDetail(currentDetail().scroll);
+      return;
+    }
+    const page = {kind, entry, scroll:0, opener:document.activeElement, tracks:newPage(), albums:kind === 'artist' ? newPage() : null};
+    details.push(page);
+    renderDetail(0);
+    loadDetail(page, 'tracks');
+    if (page.albums) loadDetail(page, 'albums');
+  }
+
+  function cancelDetail(page) {
+    page.tracks.request?.abort();
+    page.albums?.request?.abort();
+  }
+
+  function backDetail() {
+    const closing = details.pop();
+    cancelDetail(closing);
+    renderDetail(currentDetail()?.scroll ?? browseScroll);
+    if (closing.opener?.isConnected) closing.opener.focus({preventScroll:true});
+  }
+
+  function renderDetail(scroll) {
+    const page = currentDetail();
+    const root = $('detail');
+    root.hidden = !page;
+    $('browse').hidden = Boolean(page);
+    root.replaceChildren();
+    if (page) {
+      const {kind, entry} = page;
+      const artist = kind === 'artist';
+      if (entry.artist) artists.set(entry.artist.id, entry.artist);
+      root.innerHTML = action('Back', 'detail-back', undefined, 'text-button detail-back', icon('back')) +
+        '<div class="detail-head ' + kind + '-head">' + artwork(entry, true, artist ? 'artist' : 'music') + '<div>' +
+        '<p>' + (artist ? 'Artist' : 'Album') + (entry.year ? ' · ' + entry.year : '') + '</p>' +
+        '<h1 id="detail-title" tabindex="-1">' + esc(entry.title) + '</h1>' +
+        (entry.artist ? action(entry.artist.title, 'open-artist', entry.artist.id, 'text-button artist-link') :
+          entry.handle ? '<p>@' + esc(entry.handle) + ' · Audius</p>' : '') + '</div></div>' +
+        (artist ? '<div id="detail-albums"></div>' : '') + '<div id="detail-tracks"></div>';
+      if (artist) renderDetailPage(page, 'albums');
+      renderDetailPage(page, 'tracks');
+      $('detail-title').focus({preventScroll:true});
+    }
+    window.scrollTo(0, scroll);
+  }
+
+  function renderDetailPage(page, section) {
+    if (page !== currentDetail()) return;
+    const root = $('detail-' + section);
+    const group = page[section];
+    const isAlbumList = section === 'albums';
+    const {items:rows, more, busy, error} = group;
+    const message = busy && !rows.length ? (isAlbumList ? 'Finding albums…' : 'Finding songs…') :
+      error ? 'This catalog is temporarily unavailable.' : !rows.length ? (isAlbumList ? 'No public albums.' : 'No playable songs.') : '';
+    const controls = (message ? '<p class="state" role="status">' + message + '</p>' : '') +
+      (!busy && (more || error) ? action(error ? 'Retry ' + (isAlbumList ? 'albums' : 'songs') : 'More ' + (isAlbumList ? 'albums' : 'songs'),
+        'detail-more', section, 'button wide') : '');
+    if (isAlbumList) {
+      const scroll = root.querySelector('ul')?.scrollLeft || 0;
+      root.innerHTML = collectionSection('Albums', rows, 'album', controls);
+      if (scroll && root.querySelector('ul')) root.querySelector('ul').scrollLeft = scroll;
+    } else {
+      root.innerHTML = '<div class="section-title"><h2>Songs</h2><div class="section-actions">' +
+        (rows.length ? action('Play', 'play-all', undefined, 'text-button', icon('play')) : '') +
+        (rows.length > 1 ? action('Shuffle', 'shuffle', undefined, 'text-button', icon('shuffle')) : '') + '</div></div>' +
+        (rows.length ? '<ol class="tracks">' + rows.map((track, index) => trackRow(track, index, page.kind === 'album')).join('') + '</ol>' : '') + controls;
+    }
+  }
+
+  async function loadDetail(page, section) {
+    const group = page[section];
+    if (group.busy || !group.more) return;
+    const controller = new AbortController();
+    group.request = controller;
+    group.busy = true;
+    group.error = false;
+    renderDetailPage(page, section);
+    const next = group.page + 1;
+    const deadline = setTimeout(() => controller.abort(), 14500);
+    try {
+      const feed = await (page.kind === 'artist' ? catalog.artistMusic(page.entry.id, section, next, controller.signal) :
+        catalog.releaseTracks(page.entry, controller.signal));
+      const byId = new Map(group.items.map(item => [item.id, item]));
+      for (const item of feed.items) if (!byId.has(item.id)) byId.set(item.id, item);
+      group.items = [...byId.values()];
+      group.page = next;
+      group.more = feed.more && next < 99;
+    } catch (_) {
+      group.error = true;
+    } finally {
+      clearTimeout(deadline);
+      group.busy = false;
+      group.request = null;
+      renderDetailPage(page, section);
+    }
+  }
+
+  function playableRows() {
+    return currentDetail()?.tracks.items || localRows();
   }
 
   function play(track, available) {
     if (!track) return;
     if (media.track?.id === track.id) { send('toggle'); return; }
-    const queue = catalog.merge((available || localRows()).filter(item => Boolean(item.live) === Boolean(track.live)));
+    const rows = (available || playableRows()).filter(item => Boolean(item.live) === Boolean(track.live));
+    const queue = currentDetail() ? rows : catalog.merge(rows);
     if (!queue.some(item => item.id === track.id)) queue.unshift(track);
     const selected = queue.findIndex(item => item.id === track.id);
     const start = Math.max(0, selected - 5);
@@ -334,7 +534,7 @@
   }
 
   function playAll(shuffle) {
-    const tracks = localRows().filter(item => !item.live);
+    const tracks = playableRows().filter(item => !item.live);
     if (shuffle) {
       for (let i = tracks.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -422,17 +622,29 @@
   }
 
   function showSettings() {
-    setMenu('settings', menuHeader('Settings') + '<h3>Equalizer</h3>' +
+    setMenu('settings', menuHeader('Settings') + '<h3>Playback notifications</h3>' +
+      '<p id="notification-status" role="status"></p>' + action('Android notification settings', 'notifications', undefined, 'button wide') +
+      '<h3>Home screen widget</h3><p id="widget-status" role="status"></p>' +
+      action('Add player widget', 'add-widget', undefined, 'button wide', icon('add')) + '<h3>Equalizer</h3>' +
       '<div class="presets" role="group" aria-label="Equalizer preset">' + presets.map(([key,label]) =>
         '<button type="button" class="pill" data-action="equalizer" data-value="' + key + '">' + label + '</button>').join('') + '</div>' +
-      '<p id="equalizer-status" role="status" hidden></p><h3>Home screen widget</h3>' +
-      action('Add player widget', 'add-widget', undefined, 'button wide', icon('add')));
+      '<p id="equalizer-status" role="status" hidden></p>');
     updateSettings();
   }
 
   function updateSettings() {
     const menu = $('menu');
     if (!menu.open || menu.dataset.panel !== 'settings') return;
+    const notification = menu.querySelector('[data-action="notifications"]');
+    const notificationLabel = device?.canAskForNotifications ? 'Allow notifications' : 'Android notification settings';
+    if (notification.textContent !== notificationLabel) notification.textContent = notificationLabel;
+    const notificationStatus = device?.notifications ? 'Enabled. Start a song to show Android’s playback controls.' :
+      device ? 'Notifications are off for ZukiMix.' : 'Manage music playback notifications on this device.';
+    if ($('notification-status').textContent !== notificationStatus) $('notification-status').textContent = notificationStatus;
+    const widgetStatus = device?.widgetCount > 0 ? 'ZukiMix player is on your home screen.' :
+      (device?.canPinWidget ? 'Confirm with your launcher, or touch and hold' : 'Touch and hold') +
+      ' a blank spot on Home, then choose Widgets → ZukiMix player.';
+    if ($('widget-status').textContent !== widgetStatus) $('widget-status').textContent = widgetStatus;
     menu.querySelectorAll('[data-action="equalizer"]').forEach(button => {
       button.setAttribute('aria-pressed', String(button.dataset.value === (media.equalizer || 'off')));
     });
@@ -449,6 +661,7 @@
     setMenu('track', menuHeader(track.title) + '<p>' + esc([track.artist, track.source, track.license].filter(Boolean).join(' · ')) + '</p><div class="menu-actions">' +
       action(exists ? 'Remove from Liked' : 'Save to Liked', 'like', track.id, 'button', icon('heart')) +
       (!track.live ? action('Add to playlist','playlist-picker',track.id,'button',icon('add')) : '') +
+      (catalog.artistOf(track) ? action('View artist','track-artist',track.id,'button',icon('artist')) : '') +
       (activePlaylist()?.tracks.some(item => item.id === track.id) ? action('Remove from this playlist','playlist-remove',track.id,'button') : '') +
       (media.track && media.track.id !== track.id ? action('Play next', 'enqueue', track.id, 'button', icon('add')) : '') +
       (track.page ? action('Open original source', 'source', track.id, 'button', icon('external')) : '') +
@@ -526,6 +739,10 @@
 
   function go(tab) {
     if (!tabs.some(([key]) => key === tab)) return;
+    if (details.length) {
+      while (details.length) cancelDetail(details.pop());
+      renderDetail(tab === state.tab ? browseScroll : 0);
+    }
     if (state.tab === tab) {
       if (tab === 'search' || tab === 'radio') $('query')?.focus();
       return;
@@ -609,6 +826,7 @@
         break;
       case 'settings': showSettings(); break;
       case 'equalizer': send('equalizer',{preset:value}); break;
+      case 'notifications': send('notifications'); break;
       case 'add-widget': send('widget'); break;
       case 'refresh': startView(); break;
       case 'more':
@@ -619,6 +837,15 @@
       case 'play-all': playAll(false); break;
       case 'shuffle': playAll(true); break;
       case 'track': play(track); break;
+      case 'open-artist': openDetail('artist', artists.get(value)); break;
+      case 'open-album': openDetail('album', albums.get(value)); break;
+      case 'detail-back': backDetail(); break;
+      case 'detail-more': if (currentDetail()?.[value]) loadDetail(currentDetail(), value); break;
+      case 'track-artist':
+        $('menu').close();
+        if ($('player').open) $('player').close();
+        openDetail('artist', catalog.artistOf(track));
+        break;
       case 'open-player':
         if (media.track) {
           $('player').showModal();
@@ -678,7 +905,7 @@
     event.preventDefault();
     clearTimeout(searchTimer);
     $('query').blur();
-    startView();
+    startView(state.tab === 'search');
   });
   document.addEventListener('error', event => {
     if (event.target.tagName === 'IMG' && event.target.closest('.cover')) event.target.remove();
@@ -688,6 +915,7 @@
   window.ZukiMix = {back() {
     if ($('menu').open) { $('menu').close(); return true; }
     if ($('player').open) { $('player').close(); return true; }
+    if (currentDetail()) { backDetail(); return true; }
     if (activePlaylist()) { state.playlistId = ''; renderScreen(true); return true; }
     if (state.tab !== 'discover') { go('discover'); return true; }
     return false;

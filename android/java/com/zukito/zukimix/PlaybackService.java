@@ -11,6 +11,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
@@ -33,17 +34,21 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 
 /** Owns the active queue and Android media session independently of the app screen. */
 public final class PlaybackService extends Service {
     static final String OPEN = "com.zukito.zukimix.OPEN";
-    private static final String CHANNEL = "music_playback";
+    static final String CHANNEL = "music_playback";
     private static final int NOTIFICATION = 12;
     private static final int MAX_QUEUE = 80;
     private static final long[] RETRY_DELAY = {1200, 3500};
     private final Handler main = new Handler(Looper.getMainLooper());
     private final LocalBinder binding = new LocalBinder();
     private final List<Track> queue = new ArrayList<>();
+    private final ExecutorService artworkWorker = Executors.newSingleThreadExecutor();
     private final AudioAttributes attributes = new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
     private final AudioManager.OnAudioFocusChangeListener focus = this::onAudioFocus;
@@ -70,6 +75,9 @@ public final class PlaybackService extends Service {
     private SharedPreferences preferences;
     private MediaPlayer player;
     private PendingIntent openScreen;
+    private Future<?> artworkRequest;
+    private String artworkAddress = "";
+    private Bitmap artwork;
     private int selected;
     private int retries;
     private int position;
@@ -89,6 +97,13 @@ public final class PlaybackService extends Service {
         PlaybackService service() { return PlaybackService.this; }
     }
 
+    static void createNotificationChannel(NotificationManager manager) {
+        if (Build.VERSION.SDK_INT < 26) return;
+        NotificationChannel channel = new NotificationChannel(CHANNEL, "Music playback", NotificationManager.IMPORTANCE_LOW);
+        channel.setShowBadge(false);
+        manager.createNotificationChannel(channel);
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -96,10 +111,8 @@ public final class PlaybackService extends Service {
         audio = getSystemService(AudioManager.class);
         preferences = getSharedPreferences("playback", MODE_PRIVATE);
         equalizer.select(preferences.getString("equalizer", "off"), null);
+        createNotificationChannel(notifications);
         if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel channel = new NotificationChannel(CHANNEL, "Music playback", NotificationManager.IMPORTANCE_LOW);
-            channel.setShowBadge(false);
-            notifications.createNotificationChannel(channel);
             audioRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                     .setAudioAttributes(attributes).setOnAudioFocusChangeListener(focus, main)
                     .setWillPauseWhenDucked(true).build();
@@ -109,6 +122,7 @@ public final class PlaybackService extends Service {
         session = new MediaSession(this, "ZukiMix");
         session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
         session.setSessionActivity(openScreen);
+        session.setPlaybackToLocal(attributes);
         session.setCallback(new MediaSession.Callback() {
             @Override public void onPlay() { resume(); }
             @Override public void onPause() { pause(false); }
@@ -442,6 +456,7 @@ public final class PlaybackService extends Service {
     private void publish() {
         main.removeCallbacks(idle);
         main.removeCallbacks(checkpoint);
+        loadArtwork();
         updateSession();
         save();
         ZukiMixWidget.updateAll(this, current(), wantPlay);
@@ -479,15 +494,42 @@ public final class PlaybackService extends Service {
     private Notification notification() {
         Track track = current();
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
+        if (Build.VERSION.SDK_INT >= 31) builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        if (track != null && artwork != null && artworkAddress.equals(track.details.optString("cover"))) builder.setLargeIcon(artwork);
         return builder.setSmallIcon(R.drawable.ic_music).setContentTitle(track == null ? "ZukiMix" : track.title)
-                .setContentText(wantPlay && !message.isEmpty() ? message : track == null ? "Preparing playback" : track.artist)
-                .setContentIntent(openScreen).setColor(0xff773fee).setShowWhen(false).setOnlyAlertOnce(true).setOngoing(wantPlay)
+                .setContentText(track == null ? "Preparing playback" : track.artist)
+                .setContentIntent(openScreen).setColor(0xff773fee).setShowWhen(false).setOnlyAlertOnce(true)
+                .setCategory(Notification.CATEGORY_TRANSPORT).setOngoing(wantPlay)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1, 2))
                 .addAction(R.drawable.ic_previous, "Previous", control("previous", 1))
                 .addAction(wantPlay ? R.drawable.ic_pause : R.drawable.ic_play, wantPlay ? "Pause" : "Play",
                         control(wantPlay ? "pause" : "play", wantPlay ? 2 : 3))
                 .addAction(R.drawable.ic_next, "Next", control("next", 4)).build();
+    }
+
+    private void loadArtwork() {
+        Track track = current();
+        String address = track == null ? "" : track.details.optString("cover");
+        if (artworkAddress.equals(address)) return;
+        if (artworkRequest != null) artworkRequest.cancel(true);
+        artworkAddress = address;
+        artwork = null;
+        if (address.isEmpty()) return;
+        artworkRequest = artworkWorker.submit(() -> {
+            Bitmap image = MediaArtwork.read(address);
+            if (image == null || Thread.currentThread().isInterrupted()) return;
+            main.post(() -> {
+                if (artworkWorker.isShutdown() || !address.equals(artworkAddress)) return;
+                artwork = image;
+                updateSession();
+                refreshNotification();
+            });
+        });
+    }
+
+    void refreshNotification() {
+        if (foreground && current() != null && session.isActive()) notifications.notify(NOTIFICATION, notification());
     }
 
     private void updateSession() {
@@ -503,9 +545,14 @@ public final class PlaybackService extends Service {
             case "error": state = PlaybackState.STATE_ERROR; break;
             default: state = PlaybackState.STATE_PAUSED;
         }
-        session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_MEDIA_ID, track.id)
+        MediaMetadata.Builder metadata = new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_MEDIA_ID, track.id)
                 .putString(MediaMetadata.METADATA_KEY_TITLE, track.title).putString(MediaMetadata.METADATA_KEY_ARTIST, track.artist)
-                .putLong(MediaMetadata.METADATA_KEY_DURATION, track.live ? -1 : duration).build());
+                .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, track.title)
+                .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, track.artist)
+                .putString(MediaMetadata.METADATA_KEY_ALBUM, track.details.optString("album"))
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, track.live ? -1 : duration);
+        if (artwork != null) metadata.putBitmap(MediaMetadata.METADATA_KEY_ART, artwork);
+        session.setMetadata(metadata.build());
         session.setPlaybackState(new PlaybackState.Builder().setActions(actions)
                 .setState(state, track.live ? PlaybackState.PLAYBACK_POSITION_UNKNOWN : playhead(),
                         state == PlaybackState.STATE_PLAYING ? 1f : 0f, SystemClock.elapsedRealtime()).build());
@@ -526,6 +573,8 @@ public final class PlaybackService extends Service {
     }
 
     boolean isStartingOrPlaying() { return wantPlay; }
+
+    boolean hasTrack() { return current() != null; }
 
     private JSONArray queueData() {
         JSONArray items = new JSONArray();
@@ -561,6 +610,7 @@ public final class PlaybackService extends Service {
 
     @Override public void onDestroy() {
         save();
+        artworkWorker.shutdownNow();
         main.removeCallbacksAndMessages(null);
         unregisterReceiver(unplugged);
         releasePlayer();
