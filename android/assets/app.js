@@ -341,33 +341,30 @@
         feeds.push(catalog.archive(q, genre, era, page, signal));
         if (!append) feeds.push(classics.then(rows => ({items:rows.filter(track => catalog.genreMatch(track, genre)), more:false})));
       }
+      if (tab === 'search' && q && !genre?.radio && !era) feeds.push(catalog.commons(q, page, signal));
     }
     const results = await Promise.allSettled(feeds);
     if (view !== current || request !== controller) { clearTimeout(deadline); return; }
     const success = results.filter(result => result.status === 'fulfilled').map(result => result.value);
     const failures = results.length - success.length;
     let songs = catalog.merge(success.flatMap(feed => feed.items));
-    let exact = false;
     if (tab !== 'radio' && source !== 'releases' && !catalog.editionTerms.test(q)) songs = songs.filter(track => !catalog.alternateRecording(track));
     const score = source === 'releases' ? releases.searchScore : catalog.score;
     if (tab !== 'radio') songs = songs.filter(item => catalog.inEra(item, era) && (!q || score(item, q)));
     if (tab === 'search' && source !== 'releases' && !append && q && !signal.aborted && !catalog.editionTerms.test(q)) {
       const resolved = await releases.matchSearch(q, state.country, genre, era, songs, signal).catch(() => null);
-      if (resolved) {
-        songs = resolved.items;
-        exact = resolved.exact;
-      }
+      if (resolved) songs = catalog.merge([resolved, ...songs]);
     }
     clearTimeout(deadline);
     if (view !== current || request !== controller) return;
     if (q && tab !== 'radio') songs.sort((a, b) => score(b, q) - score(a, q) || (b.popularity || 0) - (a.popularity || 0));
     else if (source === 'releases' && mode === 'latest') songs.sort((a,b) => b.published - a.published);
     else if (mode === 'eras') songs.sort((a, b) => b.year - a.year || (b.popularity || 0) - (a.popularity || 0));
-    if (exact || songs.length || !failures) {
-      current.items = catalog.merge((append ? current.items : []).concat(songs, !append && failures && !exact ? current.items : []));
+    if (songs.length || !failures) {
+      current.items = catalog.merge((append ? current.items : []).concat(songs, !append && failures ? current.items : []));
       if (append && q && tab !== 'radio') current.items.sort((a, b) => catalog.score(b, q) - catalog.score(a, q));
       current.page = page;
-      current.more = !exact && page < 20 && success.some(feed => feed.more);
+      current.more = page < 20 && success.some(feed => feed.more);
       current.saved = Boolean(current.saved && failures);
       if (!append && current.items.length) {
         cache[current.key] = {items:current.items.slice(0, 80), more:current.more, time:Date.now()};
@@ -441,7 +438,7 @@
     }
     if (view !== current) return;
     renderCollections();
-    if (search && openExactArtist && !genre.radio && !era && state.query.trim() === q && !currentDetail() && !$('menu').open && !$('player').open) {
+    if (search && source === 'releases' && openExactArtist && !genre.radio && !era && state.query.trim() === q && !currentDetail() && !$('menu').open && !$('player').open) {
       const exact = current.artists?.filter(artist => [artist.title, artist.handle].some(name => catalog.norm(name) === catalog.norm(q)));
       if (exact?.length === 1) openDetail('artist', exact[0]);
     }
@@ -737,7 +734,7 @@
 
   function showSourceDetails(track) {
     if (!track) return;
-    const credits = [['Source',track.source], ['License',track.license], ['Recording link',catalog.https(track.page)],
+    const credits = [['Source',track.source], ['Credit',track.attribution], ['License',track.license], ['Recording link',catalog.https(track.page)],
       ['License link',catalog.https(track.licenseUrl)]];
     setMenu('source-details', menuHeader('Source details') + '<p>' + esc(track.title) + '</p><dl class="source-details">' +
       credits.filter(([,value]) => value).map(([label,value]) => '<dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd>').join('') + '</dl>');

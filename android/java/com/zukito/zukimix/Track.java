@@ -51,6 +51,8 @@ final class Track {
                 break;
             case "Wikimedia Commons":
                 if (!id.startsWith("commons:") || !stream.startsWith("https://upload.wikimedia.org/wikipedia/commons/")) return null;
+                String audioPath = Uri.parse(stream).getPath();
+                if (audioPath == null || !audioPath.toLowerCase(Locale.ROOT).matches(".+\\.(ogg|oga|opus|flac|mp3|wav)")) return null;
                 break;
             case "Radio Browser":
                 if (!id.matches("radio:[a-f0-9-]{36}")) return null;
@@ -66,6 +68,7 @@ final class Track {
                     .put("duration", Math.max(0, Math.min(86400, value.optInt("duration"))))
                     .put("live", live).put("cover", https(value, "cover")).put("page", https(value, "page"))
                     .put("license", text(value, "license", 80)).put("licenseUrl", https(value, "licenseUrl"));
+            if ("Wikimedia Commons".equals(source)) fields.put("attribution", text(value, "attribution", 160));
             if (!"Audius".equals(source)) fields.put("stream", stream);
             else {
                 fields.put("uploader", uploader);

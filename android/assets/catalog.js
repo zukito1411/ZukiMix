@@ -106,6 +106,7 @@
   }
 
   function artistLabel(track) {
+    if (track.source === 'Wikimedia Commons' && !track.artist && track.attribution) return 'Credit: ' + track.attribution;
     if (track.source !== 'Audius') return track.artist;
     if (!('uploader' in track)) return track.artist ? 'Uploaded by ' + track.artist : '';
     return track.artist || (track.uploader ? 'Uploaded by ' + track.uploader : 'Artist credit unavailable');
@@ -146,11 +147,54 @@
     if (!url) return null;
     const address = new URL(url);
     if (address.hostname !== 'creativecommons.org') return null;
-    const license = /^\/licenses\/(by(?:-nc)?(?:-sa|-nd)?)\/(\d\.\d)(?:\/[a-z-]+)?\/?$/.exec(address.pathname);
+    const path = address.pathname.replace(/\/(?:deed|legalcode)(?:\.[a-z-]+)?\/?$/i, '');
+    const license = /^\/licenses\/(by(?:-nc)?(?:-sa|-nd)?)\/(\d\.\d)(?:\/[a-z-]+)?\/?$/.exec(path);
     if (license) return {license:'CC ' + license[1].toUpperCase() + ' ' + license[2], licenseUrl:url};
-    if (/^\/publicdomain\/zero\/1\.0\/?$/.test(address.pathname)) return {license:'CC0 1.0',licenseUrl:url};
-    if (/^\/publicdomain\/mark\/1\.0\/?$/.test(address.pathname)) return {license:'Public Domain Mark',licenseUrl:url};
+    if (/^\/publicdomain\/zero\/1\.0\/?$/.test(path)) return {license:'CC0 1.0',licenseUrl:url};
+    if (/^\/publicdomain\/mark\/1\.0\/?$/.test(path)) return {license:'Public Domain Mark',licenseUrl:url};
     return null;
+  }
+
+  function commonsCredit(value) {
+    if (typeof value !== 'string') return '';
+    const text = document.createElement('template');
+    text.innerHTML = value;
+    return trim(text.content.textContent, 160);
+  }
+
+  function normalizeCommons(row) {
+    const info = row?.imageinfo?.[0];
+    const file = /^File:(.+)\.(ogg|oga|opus|flac|mp3|wav)$/i.exec(row?.title || '');
+    if (!file || !Number.isSafeInteger(row.pageid) || row.pageid <= 0 || info?.mediatype !== 'AUDIO') return null;
+    const meta = info.extmetadata || {};
+    if (meta.Restrictions?.value) return null;
+    const rights = openLicense(meta.LicenseUrl?.value) ||
+      (meta.LicenseShortName?.value === 'Public domain' && meta.AttributionRequired?.value === 'false' ? {license:'Public domain'} : null);
+    if (!rights) return null;
+    const attribution = commonsCredit(meta.Attribution?.value) || commonsCredit(meta.Artist?.value);
+    if (meta.AttributionRequired?.value === 'true' && !attribution) return null;
+    const stream = https(info.url);
+    const page = https(info.descriptionurl);
+    if (!stream.startsWith('https://upload.wikimedia.org/wikipedia/commons/') ||
+        !page.startsWith('https://commons.wikimedia.org/wiki/File:')) return null;
+    const media = new URL(stream);
+    if (!/\.(ogg|oga|opus|flac|mp3|wav)$/i.test(media.pathname)) return null;
+    media.search = '';
+    media.hash = '';
+    const artist = trim(list(info.commonmetadata).find(item => item?.name === 'Artist')?.value?.[0]?.value, 160);
+    const length = Number(list(info.metadata).find(item => item?.name === 'length')?.value);
+    const duration = length > 0 && length <= 86400 ? Math.floor(length) : 0;
+    const title = trim(file[1].replace(/_/g, ' '));
+    return title && {id:'commons:' + row.pageid, title, artist, attribution, duration,
+      stream:media.href, page, source:'Wikimedia Commons', ...rights};
+  }
+
+  async function commons(query, page, signal) {
+    if (!norm(query)) return {items:[], more:false};
+    const data = await json('/api/commons-audio', {q:query, page}, signal);
+    if (data.error || (data.query && !Array.isArray(data.query.pages))) throw Error('Commons returned an invalid catalog.');
+    const items = list(data.query?.pages).sort((a,b) => a.index - b.index).map(normalizeCommons).filter(Boolean);
+    return {items, more:Number.isSafeInteger(data.continue?.gsroffset)};
   }
 
   function audioFiles(files) {
@@ -201,7 +245,7 @@
     const ids = data.response.docs.map(row => row.identifier).filter(id => /^[a-z0-9_-][a-z0-9_.-]{0,179}$/i.test(id));
     const releases = await Promise.allSettled(ids.map(id => json('/api/album', {id}, signal).then(normalizeAlbum)));
     if (releases.length && releases.every(result => result.status === 'rejected')) throw Error('The archive did not respond.');
-    const items = releases.flatMap(result => result.status === 'fulfilled' ? result.value.slice(0, 14) : [])
+    const items = releases.flatMap(result => result.status === 'fulfilled' ? (query ? result.value : result.value.slice(0, 14)) : [])
       .filter(item => inEra(item, era) && genreMatch(item, genre));
     return {items, more:Number(data.response.numFound) > (page + 1) * 6};
   }
@@ -251,6 +295,6 @@
   }
 
   window.MixCatalog = {genres, radioGenres, decades, norm, https, trim, json, yearFrom, inEra, genreMatch, score, merge, audius, archive, stations, artistLabel,
-    artists, artistOf, featuredAlbums, artistMusic, releaseTracks, editionTerms, alternateTitle, alternateRecording,
+    artists, artistOf, featuredAlbums, artistMusic, releaseTracks, editionTerms, alternateTitle, alternateRecording, commons,
     classics: () => json('/classics.json')};
 })();
