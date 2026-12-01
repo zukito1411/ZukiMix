@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply ZukiMix artwork and colors to the audited Android resource table."""
+"""Apply ZukiMix branding and native layouts to the audited APK."""
 
 import argparse
 import hashlib
@@ -14,6 +14,7 @@ from zipfile import ZipFile
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+from native_ui import native_layouts
 
 ROOT = Path(__file__).resolve().parents[2]
 INPUT_SHA256 = "bc1fabe15884f5d6065aecf654dcb82f7990afe42fe6ca436849a9d99f1f8add"
@@ -102,16 +103,21 @@ def entry_offsets(data, start, header, flags, count):
 def style_resources(arsc):
     data = bytearray(arsc)
     _, header, _ = chunk_header(data, 0)
-    pool, label, package = append_string_pool(data, header, ("ZukiMix", "Discover"))
+    pool, label, package = append_string_pool(data, header, ("ZukiMix", "Discover", "ZukiMix settings"))
     kind, package_header, size = chunk_header(data, package)
     if kind != 0x200 or struct.unpack_from("<I", data, package + 8)[0] != 0x7F:
         raise ValueError("Unexpected Android resource package")
     edits = {resource: (0x1C, color) for resource, color in COLORS.items()}
     edits.update({
         0x7F080BF5: (0x01, 0x7F080C2B),  # Use our PNG header in the alternate logo slot.
+        0x7F07006E: (0x05, 0x00003E01),  # 62 dp toolbar.
+        0x7F070B5C: (0x05, 0x00003C01),  # 60 dp mini-player.
+        0x7F070D9A: (0x05, 0x00001401),  # 20 dp Now Playing side padding.
         0x7F140152: (0x03, label),        # Activity label.
+        0x7F140153: (0x03, label),        # In-app product label.
         0x7F140DA9: (0x03, label),        # Application label.
         0x7F140791: (0x03, label + 1),    # Default Home tab.
+        0x7F140B6C: (0x03, label + 2),    # Settings toolbar label.
     })
     seen = set()
     chunk = package + package_header
@@ -207,6 +213,7 @@ def build(original, output, args):
         audit = ROOT / "tools" / "liteapks-audit" / "CheckRemoval.java"
         subprocess.run(["java", "-cp", f"{args.audit_jars.resolve()}/*", str(audit), str(original_dex), str(clean_dex)], check=True)
         replacements = artwork_replacements(apk, str(args.font))
+        replacements.update(native_layouts(apk, chunk_header, append_string_pool))
         replacements["resources.arsc"] = style_resources(apk.read("resources.arsc"))
         replacements[DEX_ENTRY] = clean_dex.read_bytes()
         unsigned = work / "unsigned.apk"
