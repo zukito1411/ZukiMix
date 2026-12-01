@@ -192,6 +192,46 @@
     return {items, more:Number.isSafeInteger(data.continue?.gsroffset)};
   }
 
+  const plyrId = id => Number.isSafeInteger(id) && id > 0 && id < 1e15;
+
+  function normalizePlyr(row) {
+    if (!plyrId(row?.id) || row.visibility !== 'public' || row.gated !== false || row.unlisted || row.is_optimizing ||
+        row.copyright_flagged || row.copyright_match || typeof row.r2_url !== 'string' ||
+        !/^https:\/\/audio\.plyr\.fm\/audio\/[a-f0-9]{16}\.(?:mp3|m4a|wav|flac|ogg|opus)$/.test(row.r2_url)) return null;
+    const title = trim(row.title);
+    const artist = trim(row.artist, 160);
+    const album = trim(row.album?.title);
+    const duration = Math.floor(row.duration);
+    const tags = list(row.tags).map(tag => trim(tag, 40)).filter(Boolean);
+    const kinds = tags.map(norm);
+    if (!title || !artist || !(duration > 0 && duration <= 86400) ||
+        kinds.some(tag => /^(?:podcasts?|audiobooks?|spoken word|voice memos?|sound effects?|sfx|asmr)$/.test(tag))) return null;
+    return {id:'plyr:' + row.id, title, artist, album, duration, genre:trim(tags.join(' / '), 110),
+      year:yearFrom(row.created_at), cover:https(row.image_url || row.thumbnail_url),
+      alternate:kinds.some(tag => /^(?:covers?|remixes?|karaoke|bootleg|demo)$/.test(tag)) || /(?:\(demo\)|\[demo\])$/i.test(title),
+      popularity:Number(row.play_count) || 0, stream:row.r2_url, source:'plyr.fm', page:'https://plyr.fm/track/' + row.id,
+      license:'Public streaming'};
+  }
+
+  async function plyr(query, genre, signal) {
+    const data = await json('/api/plyr', {q:query, genre:genre?.radio}, signal);
+    let rows;
+    if (query) {
+      if (!Array.isArray(data.results)) throw Error('plyr.fm returned an invalid search.');
+      const ids = new Set(data.results.filter(row => row?.type === 'track' && plyrId(row.id) &&
+        score({title:row.title, artist:row.artist_display_name || row.artist_handle}, query)).map(row => row.id));
+      const tracks = await Promise.allSettled([...ids].slice(0, 12).map(id => json('/api/plyr-track', {id}, signal)
+        .then(row => row?.id === id ? row : null)));
+      if (tracks.length && tracks.every(result => result.status === 'rejected')) throw Error('plyr.fm tracks did not respond.');
+      rows = tracks.filter(result => result.status === 'fulfilled').map(result => result.value);
+    } else {
+      rows = Array.isArray(data) ? data : data.tracks;
+      if (!Array.isArray(rows)) throw Error('plyr.fm returned an invalid catalog.');
+    }
+    const items = rows.map(normalizePlyr).filter(track => track && genreMatch(track, genre));
+    return {items, more:false};
+  }
+
   function audioFiles(files) {
     const formats = ['mp3','m4a','ogg','flac','wav'];
     const chosen = new Map();
@@ -209,6 +249,36 @@
 
   function secondsFrom(value) {
     return String(value || '').split(':').reduce((seconds, part) => seconds * 60 + (Number(part) || 0), 0);
+  }
+
+  let incompetechCatalog;
+
+  function normalizeIncompetech(row, styles) {
+    const title = trim(row?.title);
+    const duration = secondsFrom(row?.length);
+    if (!title || !(duration > 0 && duration <= 86400) || !/^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$/.test(row.isrc || '') ||
+        typeof row.filename !== 'string' || !/^[^/\\]+\.mp3$/.test(row.filename)) return null;
+    const genre = styles.get(String(row.genre)) || '';
+    const base = 'https://incompetech.com/music/royalty-free/';
+    return {id:'incompetech:' + row.isrc, title, artist:'Kevin MacLeod', duration, genre:genre === 'Electronica' ? 'Electronic' : genre,
+      year:yearFrom(row.uploaded), stream:base + 'mp3-royaltyfree/' + encodeURIComponent(row.filename),
+      source:'Incompetech', page:base + 'index.html?isrc=' + row.isrc,
+      license:'CC BY 4.0', licenseUrl:'https://creativecommons.org/licenses/by/4.0/'};
+  }
+
+  async function incompetech(query, genre, era, page, signal) {
+    if (!incompetechCatalog) {
+      const [tracks, genres] = await Promise.all([
+        json('/api/incompetech', null, signal),
+        json('/api/incompetech', {section:'genres'}, signal)
+      ]);
+      if (!Array.isArray(tracks) || !Array.isArray(genres)) throw Error('Incompetech returned an invalid catalog.');
+      const styles = new Map(genres.map(row => [String(row.id), trim(row.genre)]));
+      incompetechCatalog = tracks.map(row => normalizeIncompetech(row, styles)).filter(Boolean);
+    }
+    const offset = page * 24;
+    const matching = incompetechCatalog.filter(track => inEra(track, era) && genreMatch(track, genre) && score(track, query));
+    return {items:matching.slice(offset, offset + 24), more:matching.length > offset + 24};
   }
 
   function normalizeAlbum(data, concerts) {
@@ -299,6 +369,6 @@
   }
 
   window.MixCatalog = {genres, radioGenres, decades, norm, https, trim, json, yearFrom, inEra, genreMatch, score, merge, audius, archive, stations, artistLabel,
-    artists, artistOf, artistMusic, releaseTracks, editionTerms, alternateTitle, alternateRecording, commons,
+    artists, artistOf, artistMusic, releaseTracks, editionTerms, alternateTitle, alternateRecording, commons, plyr, incompetech,
     classics: () => json('/classics.json')};
 })();

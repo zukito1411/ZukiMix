@@ -21,6 +21,8 @@ final class CatalogGateway {
     private static final String ARCHIVE = "https://archive.org";
     private static final String COMMONS = "https://commons.wikimedia.org/w/api.php";
     private static final int COMMONS_PAGE_SIZE = 24;
+    private static final String PLYR = "https://api.plyr.fm";
+    private static final String INCOMPETECH = "https://incompetech.com/music/royalty-free/";
     private static final String APPLE_STORE = "https://itunes.apple.com";
     private static final String APPLE_CHARTS = "https://rss.marketingtools.apple.com";
     private static final String AGENT = "ZukiMix/1.0 (Android; https://github.com/zukito1411/ZukiMix)";
@@ -86,14 +88,24 @@ final class CatalogGateway {
                     return response(read(ARCHIVE + albumSearch(request, false)));
                 case "/api/concerts":
                     return response(read(ARCHIVE + albumSearch(request, true)));
-                case "/api/album":
+                case "/api/album": {
                     String id = param(request, "id", 180);
                     return id.matches("[A-Za-z0-9_.-]{1,180}") && !id.startsWith(".")
                             ? response(read(ARCHIVE + "/metadata/" + id)) : error(400, "Bad Request");
+                }
                 case "/api/commons-audio": {
                     String query = cleanSearch(param(request, "q", 120)).trim();
                     return query.isEmpty() ? error(400, "Bad Request") : response(read(COMMONS + commonsSearch(request, query)));
                 }
+                case "/api/plyr":
+                    return response(read(PLYR + plyrPath(request)));
+                case "/api/plyr-track": {
+                    String id = param(request, "id", 16);
+                    return id.matches("[1-9][0-9]{0,14}")
+                            ? response(read(PLYR + "/tracks/" + id)) : error(400, "Bad Request");
+                }
+                case "/api/incompetech":
+                    return response(read(INCOMPETECH + ("genres".equals(param(request, "section", 8)) ? "genre.json" : "pieces.json")));
                 case "/api/stations": {
                     String path = stationPath(request);
                     return response(readWithFallback(RADIO, RADIO_MIRROR, path));
@@ -183,6 +195,20 @@ final class CatalogGateway {
         if (!name.isEmpty()) route.appendQueryParameter("name", name);
         if (!tag.isEmpty()) route.appendQueryParameter("tag", tag);
         return route.build().toString();
+    }
+
+    private static String plyrPath(Uri request) {
+        String query = param(request, "q", 120);
+        if (!query.isEmpty()) {
+            return new Uri.Builder().path("/search/").appendQueryParameter("q", query)
+                    .appendQueryParameter("type", "tracks").appendQueryParameter("limit", "16").build().toString();
+        }
+        String genre = param(request, "genre", 40);
+        if (!genre.isEmpty()) {
+            return new Uri.Builder().path("/tracks/").appendQueryParameter("tags", genre)
+                    .appendQueryParameter("limit", "32").build().toString();
+        }
+        return "/tracks/top?limit=32&period=month";
     }
 
     static void tuned(String id) {

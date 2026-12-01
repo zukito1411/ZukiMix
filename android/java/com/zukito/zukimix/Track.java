@@ -54,6 +54,14 @@ final class Track {
                 String audioPath = Uri.parse(stream).getPath();
                 if (audioPath == null || !audioPath.toLowerCase(Locale.ROOT).matches(".+\\.(ogg|oga|opus|flac|mp3|wav)")) return null;
                 break;
+            case "plyr.fm":
+                if (!id.matches("plyr:[1-9][0-9]{0,14}") || !stream.matches(
+                        "https://audio\\.plyr\\.fm/audio/[a-f0-9]{16}\\.(mp3|m4a|wav|flac|ogg|opus)")) return null;
+                break;
+            case "Incompetech":
+                if (!id.matches("incompetech:[A-Z]{2}[A-Z0-9]{3}[0-9]{7}") || !stream.matches(
+                        "https://incompetech\\.com/music/royalty-free/mp3-royaltyfree/[A-Za-z0-9_.!~*'()%+-]+\\.mp3")) return null;
+                break;
             case "Live Music Archive":
                 if (!id.startsWith("concert:") || !stream.startsWith("https://archive.org/download/")) return null;
                 String concertPath = Uri.parse(stream).getPath();

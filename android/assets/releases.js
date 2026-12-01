@@ -243,10 +243,14 @@
 
   async function findAudio(track, signal) {
     if (audioMatches.has(track.id)) return audioMatches.get(track.id);
-    const checked = await Promise.allSettled([
+    const lookups = [
       catalog.audius('search', track.artist + ' ' + track.title, null, '', 0, signal),
       catalog.archive(track.artist, null, '', 0, signal)
-    ]);
+    ];
+    if (norm(track.artist) === 'kevin macleod') {
+      lookups.push(catalog.incompetech(track.title, null, '', 0, signal));
+    }
+    const checked = await Promise.allSettled(lookups);
     const feeds = checked.filter(item => item.status === 'fulfilled');
     if (signal.aborted || !feeds.length) throw Error('Couldn’t check the audio catalogs.');
     const candidates = feeds.flatMap(feed => feed.value.items).filter(item => sameRecording(track, item));

@@ -32,7 +32,7 @@
     (icons[name] || '') + '</svg>';
   const esc = value => String(value ?? '').replace(/[&<>"']/g, symbol => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[symbol]);
   const state = {tab:'discover', genre:0, searchGenre:0, searchEra:'', radioGenre:0, radioEra:'',
-    query:'', stationSearch:'', libraryView:'saved', playlistId:''};
+    query:'', playableOnly:false, stationSearch:'', libraryView:'saved', playlistId:''};
   const presets = [['off','Off'], ['flat','Flat'], ['pop','Pop'], ['rock','Rock'], ['hiphop','Hip-hop'], ['jazz','Jazz'],
     ['classical','Classical'], ['bass','Bass boost']];
   const tabs = [['discover','Discover','home'], ['search','Search','search'], ['radio','Radio','radio'], ['library','Library','library']];
@@ -174,7 +174,9 @@
         genres(state.genre) + '<div id="collections"></div><div id="music-list"></div>';
     } else if (state.tab === 'search') {
       main.innerHTML = '<div class="page-head"><h1>Search</h1></div>' + searchBox(state.query, 'Songs, artists, or albums') +
-        genres(state.searchGenre) + '<div class="filters">' + eraSelect(state.searchEra) + '</div><div id="collections"></div><div id="music-list"></div>';
+        genres(state.searchGenre) + '<div class="filters">' + eraSelect(state.searchEra) +
+        '<button type="button" class="pill" data-action="playable-only" aria-pressed="' + state.playableOnly +
+        '">Playable only</button></div><div id="collections"></div><div id="music-list"></div>';
     } else if (state.tab === 'radio') {
       main.innerHTML = '<div class="page-head"><h1>Radio</h1><p>Live stations by genre and decade</p></div>' +
         searchBox(state.stationSearch, 'Find a station') + genres(state.radioGenre, true) +
@@ -212,7 +214,8 @@
       if (state.libraryView === 'playlists') return activePlaylist()?.tracks || [];
       return state.libraryView === 'saved' ? liked : recent;
     }
-    return view?.items || [];
+    const rows = view?.items || [];
+    return state.tab === 'search' && state.playableOnly ? rows.filter(canQueue) : rows;
   }
 
   function trackRow(track, index, ranked) {
@@ -239,7 +242,8 @@
     const empty = state.tab === 'library' ? (activePlaylist() ? 'Open a song’s options to add it to this playlist.' :
       state.libraryView === 'saved' ? 'Liked tracks and stations will appear here.' : 'Your listening history will appear here.') :
       state.tab === 'search' && !state.query.trim() && !state.searchGenre && !state.searchEra ? 'Search by song, artist, or album.' :
-      state.tab === 'radio' ? 'No stations match these filters.' : 'No recordings match these filters.';
+      state.tab === 'radio' ? 'No stations match these filters.' :
+      state.playableOnly && state.tab === 'search' ? 'No full streams found for these filters.' : 'No recordings match these filters.';
     const busy = Boolean(view?.busy);
     const failures = view?.failures || 0;
     const ranked = state.tab === 'discover';
@@ -324,6 +328,8 @@
     }
     if (tab === 'search') {
       if (!era || Number(era) >= 2010) feeds.push(catalog.audius(q ? 'search' : 'trending', q, genre, 'allTime', page, signal));
+      if (!append && (!era || Number(era) >= 2020)) feeds.push(catalog.plyr(q, genre, signal));
+      feeds.push(catalog.incompetech(q, genre, era, page, signal));
       feeds.push(catalog.archive(q, genre, era, page, signal));
       if (!append) feeds.push(classics.then(rows => ({items:rows.filter(track => catalog.genreMatch(track, genre)), more:false})));
       if (q && !genre.radio && !era) feeds.push(catalog.commons(q, page, signal));
@@ -388,6 +394,8 @@
 
   function discoverSections() {
     const rows = view?.items || [];
+    const freeTracks = view?.freeTracks || [];
+    const free = freeTracks.length ? collectionSection('Free to play', freeTracks, 'track') : '';
     const popular = new Map();
     for (const track of rows) {
       const artist = artistOf(track);
@@ -396,9 +404,9 @@
     }
     const favorites = collectionSection('Favorite artists', favoriteArtists, 'artist',
       favoriteArtists.length ? '' : '<p class="state">Use Favorite on an artist’s page to save them here.</p>');
-    if (!rows.length) return favorites;
+    if (!rows.length) return free + favorites;
     const recent = view?.newReleases || releases.recentReleases(rows);
-    return (popular.size ? collectionSection('Popular artists', [...popular.values()], 'artist') : '') + favorites +
+    return free + (popular.size ? collectionSection('Popular artists', [...popular.values()], 'artist') : '') + favorites +
       collectionSection('Latest hits', rows.slice(0, homeSectionSize), 'track') +
       collectionSection('New releases', recent, 'track', recent.length ? '' : '<p class="state">No recent releases in this chart.</p>');
   }
@@ -426,15 +434,27 @@
   }
 
   async function loadCollections(current) {
-    const {tab, q} = current.filter;
-    if (tab !== 'search' || !q) return;
+    const {tab, q, genre} = current.filter;
+    if (tab !== 'discover' && (tab !== 'search' || !q)) return;
     const controller = new AbortController();
     collectionsRequest = controller;
     const deadline = setTimeout(() => controller.abort(), 14500);
-    current.artistLoading = true;
-    renderCollections();
+    const signal = controller.signal;
     try {
-      current.audiusArtists = await catalog.artists(q, controller.signal);
+      if (tab === 'discover') {
+        const feeds = await Promise.allSettled([
+          catalog.plyr('', genre, signal),
+          catalog.incompetech('', genre, '', 0, signal),
+          catalog.audius('trending', '', genre, 'week', 0, signal)
+        ]);
+        const tracks = feeds.filter(feed => feed.status === 'fulfilled')
+          .map(feed => feed.value.items.filter(track => !catalog.alternateRecording(track)));
+        current.freeTracks = catalog.merge([...tracks.flatMap(rows => rows.slice(0, 3)), ...tracks.flat()]).slice(0, homeSectionSize);
+      } else {
+        current.artistLoading = true;
+        renderCollections();
+        current.audiusArtists = await catalog.artists(q, signal);
+      }
     } catch (_) {
       current.audiusArtists = [];
     } finally {
@@ -561,7 +581,7 @@
   }
 
   function playableRows() {
-    return currentDetail()?.tracks.items || localRows();
+    return currentDetail()?.tracks.items || [...(view?.freeTracks || []), ...localRows()];
   }
 
   function toggleArtistFavorite(button) {
@@ -750,7 +770,8 @@
 
   function showSourceDetails(track) {
     if (!track) return;
-    const credits = [['Source',track.source], ['Credit',track.attribution], ['License',track.license], ['Recording link',catalog.https(track.page)],
+    const credits = [['Source',track.source], ['Credit',track.attribution || catalog.artistLabel(track)],
+      ['License',track.license], ['Recording link',catalog.https(track.page)],
       ['License link',catalog.https(track.licenseUrl)]];
     setMenu('source-details', menuHeader('Source details') + '<p>' + esc(track.title) + '</p><dl class="source-details">' +
       credits.filter(([,value]) => value).map(([label,value]) => '<dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd>').join('') + '</dl>');
@@ -851,6 +872,11 @@
     const track = items.get(value);
     switch (operation) {
       case 'tab': go(value); break;
+      case 'playable-only':
+        state.playableOnly = !state.playableOnly;
+        button.setAttribute('aria-pressed', String(state.playableOnly));
+        renderList();
+        break;
       case 'genre':
         state[state.tab === 'radio' ? 'radioGenre' : state.tab === 'search' ? 'searchGenre' : 'genre'] = Number(value);
         button.parentElement.querySelectorAll('button').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
@@ -907,7 +933,7 @@
       case 'refresh': startView(); break;
       case 'more':
         if (!view) { libraryShow += limit; renderList(); break; }
-        if (view.items.length > view.show) { view.show += limit; renderList(); }
+        if (localRows().length > view.show) { view.show += limit; renderList(); }
         else { view.show += limit; fetchView(true); }
         break;
       case 'play-all': playAll(false); break;

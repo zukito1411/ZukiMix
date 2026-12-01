@@ -6,9 +6,9 @@ ZukiMix is a free music discovery and listening app for Android. The mini player
 
 ## Find music
 
-- **Discover** shows Popular artists, Favorite artists, Latest hits, and New releases above the worldwide songs list. New releases are sorted by release date from the chart across multiple markets. Choose a genre to narrow the chart, or tap **Favorite** on an artist page to save that artist on the device.
+- **Discover** shows **Free to play** with full tracks from plyr.fm, Incompetech, and Audius, alongside Popular artists, Favorite artists, Latest hits, and New releases. New releases are sorted by release date from the chart across multiple markets. Choose a genre to narrow the chart, or tap **Favorite** on an artist page to save that artist on the device.
 - **Search** combines Apple storefronts across the Americas, Europe, Africa, Asia, and Oceania. Official releases appear first. **Show more** expands the results. Tap an artist to see their albums and songs. When ZukiMix finds the same recording in a supported audio source, it plays the full track in the app.
-- Search also includes public audio from Audius, Free Music Archive, Netlabels, and Musopen. **All genres** includes artist-authorized concerts from the Live Music Archive. **All genres** and **All decades** together also include Wikimedia Commons. Archive and Commons recordings show their license or streaming terms in **Source details**.
+- Search also includes public audio from plyr.fm, Incompetech, Audius, Free Music Archive, Netlabels, and Musopen. Use **Playable only** to show results with a supported full stream. **All genres** includes artist-authorized concerts from the Live Music Archive. **All genres** and **All decades** together also include Wikimedia Commons. **Source details** shows the provider and available license or streaming terms.
 - **Radio** plays public live stations from Radio Browser, including Top 40, with HTTPS audio streams and supported HLS playlists. Availability varies by location and broadcaster.
 
 On-demand availability depends on the provider and region. Streaming needs internet access. Cached listings stay visible during temporary catalog outages.
@@ -41,6 +41,8 @@ After publishing, the workflow keeps the five most recently published APK releas
 
 - [Apple Music charts](https://performance-partners.apple.com/tools) and [iTunes Search API](https://performance-partners.apple.com/search-api)
 - [Audius public API](https://docs.audius.co/api/)
+- [plyr.fm public API](https://docs.plyr.fm/developers/)
+- [Kevin MacLeod’s Incompetech music catalog](https://incompetech.com/music/royalty-free/music.html) (CC BY 4.0)
 - [Free Music Archive collection](https://archive.org/details/freemusicarchive)
 - [Netlabels collection](https://archive.org/details/netlabels)
 - [Musopen collection](https://archive.org/details/musopen)
