@@ -1,7 +1,12 @@
 package com.zukito.zukimix;
 
 import android.net.Uri;
+import android.text.TextUtils;
 import android.webkit.WebResourceResponse;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -9,8 +14,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.Locale;
+import java.util.Set;
 
 /** Same-origin access to the public catalog APIs from the bundled UI. */
 final class CatalogGateway {
@@ -19,7 +27,11 @@ final class CatalogGateway {
     private static final String RADIO = "https://de1.api.radio-browser.info/json";
     private static final String RADIO_MIRROR = "https://nl1.api.radio-browser.info/json";
     private static final String ARCHIVE = "https://archive.org";
-    private static final String AGENT = "ZukiMix/1.0 (Android music player)";
+    private static final String APPLE_STORE = "https://itunes.apple.com";
+    private static final String APPLE_CHARTS = "https://rss.marketingtools.apple.com";
+    private static final String WIKIDATA = "https://www.wikidata.org";
+    private static final String YOUTUBE = "https://www.youtube.com";
+    private static final String AGENT = "ZukiMix/1.0 (Android; https://github.com/zukito1411/ZukiMix)";
     private static final int MAX_JSON = 4 * 1024 * 1024;
 
     private CatalogGateway() {}
@@ -27,6 +39,47 @@ final class CatalogGateway {
     static WebResourceResponse open(Uri request) {
         try {
             switch (request.getPath()) {
+                case "/api/release-chart": {
+                    String country = storefront(request).toLowerCase(Locale.ROOT);
+                    boolean albums = "albums".equals(param(request, "kind", 10));
+                    String genre = param(request, "genre", 6);
+                    if (!albums && genre.matches("[1-9][0-9]{0,4}")) {
+                        return response(read(APPLE_STORE + "/" + country + "/rss/topsongs/limit=50/genre=" + genre + "/json", "itunes"));
+                    }
+                    String type = albums ? "25/albums" : "50/songs";
+                    return response(read(APPLE_CHARTS + "/api/v2/" + country + "/music/most-played/" + type + ".json"));
+                }
+                case "/api/release-search": {
+                    String query = param(request, "q", 120);
+                    if (query.isEmpty()) return error(400, "Bad Request");
+                    boolean artists = "artists".equals(param(request, "kind", 10));
+                    return apple(new Uri.Builder().path("/search").appendQueryParameter("term", query)
+                            .appendQueryParameter("entity", artists ? "musicArtist" : "song")
+                            .appendQueryParameter("limit", artists ? "15" : "100"), request);
+                }
+                case "/api/release-lookup": {
+                    String id = param(request, "id", 17);
+                    if (!id.matches("[1-9][0-9]{0,15}")) return error(400, "Bad Request");
+                    boolean albums = "albums".equals(param(request, "kind", 10));
+                    return apple(new Uri.Builder().path("/lookup").appendQueryParameter("id", id)
+                            .appendQueryParameter("entity", albums ? "album" : "song").appendQueryParameter("limit", "200"), request);
+                }
+                case "/api/music-video-chart": {
+                    String playlist = MusicVideoActivity.chart(param(request, "region", 10));
+                    Uri uri = new Uri.Builder().path("/feeds/videos.xml").appendQueryParameter("playlist_id", playlist).build();
+                    return response("application/atom+xml", read(YOUTUBE + uri, "xml"));
+                }
+                case "/api/music-video-index": {
+                    String query = cleanSearch(param(request, "q", 120));
+                    return query.isEmpty() ? error(400, "Bad Request") : response(videoIndex(query));
+                }
+                case "/api/music-video-details": {
+                    String id = param(request, "id", 12);
+                    if (!MusicVideoActivity.videoId(id)) return error(400, "Bad Request");
+                    Uri uri = new Uri.Builder().path("/oembed").appendQueryParameter("url", YOUTUBE + "/watch?v=" + id)
+                            .appendQueryParameter("format", "json").build();
+                    return response(read(YOUTUBE + uri));
+                }
                 case "/api/tracks": {
                     String path = trackPath(request);
                     return response(readWithFallback(AUDIUS, AUDIUS_MIRROR, path));
@@ -70,9 +123,48 @@ final class CatalogGateway {
                 }
                 default: return error(404, "Not Found");
             }
-        } catch (IOException | IllegalArgumentException | UnsupportedOperationException ignored) {
+        } catch (IOException | JSONException | IllegalArgumentException | UnsupportedOperationException ignored) {
             return error(502, "Source Unavailable");
         }
+    }
+
+    private static String storefront(Uri request) {
+        String country = param(request, "country", 3).toUpperCase(Locale.ROOT);
+        return country.matches("PH|US|GB|AU|JP|KR") ? country : "PH";
+    }
+
+    private static WebResourceResponse apple(Uri.Builder route, Uri request) throws IOException {
+        return response(read(APPLE_STORE + route.appendQueryParameter("country", storefront(request)).build(), "itunes"));
+    }
+
+    private static byte[] videoIndex(String title) throws IOException, JSONException {
+        Uri.Builder api = new Uri.Builder().path("/w/api.php").appendQueryParameter("format", "json");
+        Uri search = api.build().buildUpon().appendQueryParameter("action", "query").appendQueryParameter("list", "search")
+                .appendQueryParameter("srsearch", title + " haswbstatement:P1651").appendQueryParameter("srlimit", "5").build();
+        JSONArray hits = new JSONObject(new String(read(WIKIDATA + search), StandardCharsets.UTF_8)).getJSONObject("query").getJSONArray("search");
+        Set<String> ids = new LinkedHashSet<>();
+        for (int index = 0; index < Math.min(hits.length(), 5); index++) {
+            String id = hits.getJSONObject(index).optString("title");
+            if (id.matches("Q[0-9]{1,12}")) ids.add(id);
+        }
+        Set<String> videos = new LinkedHashSet<>();
+        if (!ids.isEmpty()) {
+            Uri lookup = api.appendQueryParameter("action", "wbgetentities").appendQueryParameter("ids", TextUtils.join("|", ids))
+                    .appendQueryParameter("props", "claims").build();
+            JSONObject entities = new JSONObject(new String(read(WIKIDATA + lookup), StandardCharsets.UTF_8)).getJSONObject("entities");
+            for (String id : ids) {
+                JSONObject claims = entities.getJSONObject(id).optJSONObject("claims");
+                JSONArray statements = claims == null ? null : claims.optJSONArray("P1651");
+                for (int index = 0; statements != null && index < statements.length() && videos.size() < 5; index++) {
+                    JSONObject statement = statements.getJSONObject(index);
+                    if ("deprecated".equals(statement.optString("rank"))) continue;
+                    JSONObject value = statement.getJSONObject("mainsnak").optJSONObject("datavalue");
+                    String video = value == null ? "" : value.optString("value");
+                    if (MusicVideoActivity.videoId(video)) videos.add(video);
+                }
+            }
+        }
+        return new JSONArray(videos).toString().getBytes(StandardCharsets.UTF_8);
     }
 
     private static String trackPath(Uri request) {
@@ -162,16 +254,22 @@ final class CatalogGateway {
     }
 
     private static byte[] read(String address) throws IOException {
+        return read(address, "json");
+    }
+
+    private static byte[] read(String address, String mediaType) throws IOException {
         HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
         try {
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(4500);
             connection.setReadTimeout(6500);
             connection.setRequestProperty("User-Agent", AGENT);
-            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("Accept", "xml".equals(mediaType) ? "application/atom+xml, text/xml" : "application/json");
             int status = connection.getResponseCode();
             String contentType = connection.getContentType();
-            if (status != 200 || contentType == null || !contentType.toLowerCase(Locale.ROOT).contains("json")) {
+            String type = contentType == null ? "" : contentType.toLowerCase(Locale.ROOT);
+            boolean accepted = "itunes".equals(mediaType) ? type.contains("json") || type.startsWith("text/javascript") : type.contains(mediaType);
+            if (status != 200 || !accepted) {
                 throw new IOException("Unexpected catalog response");
             }
             try (InputStream input = connection.getInputStream(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
@@ -189,7 +287,11 @@ final class CatalogGateway {
     }
 
     private static WebResourceResponse response(byte[] data) {
-        return new WebResourceResponse("application/json", "UTF-8", 200, "OK",
+        return response("application/json", data);
+    }
+
+    private static WebResourceResponse response(String type, byte[] data) {
+        return new WebResourceResponse(type, "UTF-8", 200, "OK",
                 Collections.singletonMap("Cache-Control", "no-store"), new ByteArrayInputStream(data));
     }
 

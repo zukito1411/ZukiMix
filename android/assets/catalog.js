@@ -8,7 +8,7 @@
     {name:'Country', audius:'Country', radio:'country'}, {name:'Classical', audius:'Classical', radio:'classical'},
     {name:'Metal', audius:'Metal', radio:'metal'}, {name:'Folk', audius:'Folk', radio:'folk'},
     {name:'Latin', audius:'Latin', radio:'latin'}, {name:'Blues', audius:'Blues', radio:'blues'},
-    {name:'Reggae', audius:'Reggae', radio:'reggae'}, {name:'OPM', radio:'opm'}
+    {name:'Reggae', audius:'Reggae', radio:'reggae'}, {name:'OPM', radio:'opm'}, {name:'Soundtracks', radio:'soundtrack'}
   ];
   const decades = Array.from({length:13}, (_, index) => 2020 - index * 10);
   const radioGenres = [...genres, {name:'Top 40', radio:'top 40'}];
@@ -70,12 +70,14 @@
     const duration = Number(track.duration);
     if (!title || !Number.isFinite(duration) || duration <= 0) return null;
     const creator = normalizeArtist(track.user);
-    const artist = creator?.title || trim(track.user?.name || track.user?.handle) || 'Unknown artist';
+    const uploader = creator?.title || trim(track.user?.name || track.user?.handle);
+    const credits = list(track.artists).map(credit => trim(typeof credit === 'string' ? credit : credit?.name)).filter(Boolean);
+    const artist = credits.length ? [...new Set(credits)].join(', ') : '';
     const published = Date.parse(track.release_date || track.created_at) || 0;
     if (published > Date.now()) return null;
     const permalink = typeof track.permalink === 'string' && /^\/[\w.%~-]+\/[\w.%~-]+$/.test(track.permalink) ?
       'https://audius.co' + track.permalink : '';
-    return {id:'audius:' + track.id, title, artist, artistId:creator?.id, artistHandle:creator?.handle, artistCover:creator?.cover,
+    return {id:'audius:' + track.id, title, artist, uploader, artistId:creator?.id, artistHandle:creator?.handle, artistCover:creator?.cover,
       album:trim(track.album_backlink?.playlist_name), genre:trim(track.genre, 100), duration:Math.floor(duration),
       year:yearFrom(track.release_date || track.created_at), published, cover:https(track.artwork?.['480x480'] || track.artwork?.['150x150']),
       source:'Audius', page:permalink, popularity:Number(track.play_count) || 0};
@@ -89,7 +91,13 @@
 
   function artistOf(track) {
     if (track?.source !== 'Audius' || !audiusId(track.artistId)) return null;
-    return {id:track.artistId, title:track.artist, handle:track.artistHandle, cover:track.artistCover || track.cover};
+    return {id:track.artistId, title:track.uploader || track.artist, handle:track.artistHandle, cover:track.artistCover || track.cover};
+  }
+
+  function artistLabel(track) {
+    if (track.source !== 'Audius') return track.artist;
+    if (!('uploader' in track)) return track.artist ? 'Uploaded by ' + track.artist : '';
+    return track.artist || (track.uploader ? 'Uploaded by ' + track.uploader : 'Artist credit unavailable');
   }
 
   function artistMatches(artist, query) {
@@ -182,7 +190,7 @@
     const q = norm(term);
     if (!q) return 1;
     const title = norm(item.title);
-    const artist = norm(item.artist);
+    const artist = norm(item.artist || item.uploader);
     const album = norm(item.album);
     if (title === q) return 120;
     if (artist === q) return 110;
@@ -200,7 +208,7 @@
     const titles = new Set();
     for (const item of items) {
       if (!item || result.has(item.id)) continue;
-      const key = norm(item.title) + '|' + norm(item.artist) + '|' + (item.live ? 'live' : Math.round(item.duration / 4));
+      const key = norm(item.title) + '|' + norm(item.artist || item.uploader) + '|' + (item.live ? 'live' : Math.round(item.duration / 4));
       if (titles.has(key)) continue;
       result.set(item.id, item);
       titles.add(key);
@@ -208,7 +216,7 @@
     return Array.from(result.values());
   }
 
-  window.MixCatalog = {genres, radioGenres, decades, norm, https, inEra, genreMatch, score, merge, audius, archive, stations,
+  window.MixCatalog = {genres, radioGenres, decades, norm, https, trim, json, yearFrom, inEra, genreMatch, score, merge, audius, archive, stations, artistLabel,
     artists, artistOf, featuredAlbums, artistMusic, releaseTracks,
     classics: () => json('/classics.json')};
 })();

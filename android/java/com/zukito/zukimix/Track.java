@@ -30,12 +30,17 @@ final class Track {
         String title = text(value, "title", 190);
         String artist = text(value, "artist", 160);
         String source = value.optString("source");
+        String uploader = text(value, "uploader", 160);
         String stream = https(value, "stream");
         boolean live = "Radio Browser".equals(source);
         switch (source) {
             case "Audius":
                 if (!id.matches("audius:[A-Za-z0-9]{3,30}")) return null;
                 stream = CatalogGateway.AUDIUS + "/tracks/" + id.substring(7) + "/stream?app_name=ZukiMix";
+                if (!value.has("uploader")) {
+                    uploader = artist;
+                    artist = "";
+                }
                 break;
             case "Free Music Archive":
                 if (!id.startsWith("fma:") || !stream.startsWith("https://archive.org/download/")
@@ -60,6 +65,7 @@ final class Track {
                     .put("license", text(value, "license", 80)).put("licenseUrl", https(value, "licenseUrl"));
             if (!"Audius".equals(source)) fields.put("stream", stream);
             else {
+                fields.put("uploader", uploader);
                 String artistId = text(value, "artistId", 31);
                 if (artistId.matches("[A-Za-z0-9]{3,30}")) {
                     fields.put("artistId", artistId).put("artistCover", https(value, "artistCover"))
@@ -69,7 +75,9 @@ final class Track {
         } catch (JSONException ignored) {
             return null;
         }
-        return new Track(id, title, artist, stream, fields, live);
+        String displayArtist = "Audius".equals(source) && artist.isEmpty()
+                ? (uploader.isEmpty() ? "Artist credit unavailable" : "Uploaded by " + uploader) : artist;
+        return new Track(id, title, displayArtist, stream, fields, live);
     }
 
     static String https(JSONObject value, String key) {

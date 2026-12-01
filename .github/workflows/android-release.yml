@@ -32,6 +32,7 @@ jobs:
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
           test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
           node --check android/assets/catalog.js
+          node --check android/assets/releases.js
           node --check android/assets/app.js
           ZUKIMIX_VERSION_CODE="$((GITHUB_RUN_NUMBER + 1))" bash scripts/build-android.sh
 

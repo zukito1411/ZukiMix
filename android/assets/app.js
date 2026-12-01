@@ -2,6 +2,7 @@
   'use strict';
 
   const catalog = window.MixCatalog;
+  const releases = window.ZukiReleases;
   const $ = id => document.getElementById(id);
   const limit = 24;
   const icons = {
@@ -31,7 +32,8 @@
     (icons[name] || '') + '</svg>';
   const esc = value => String(value ?? '').replace(/[&<>"']/g, symbol => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[symbol]);
   const state = {tab:'discover', mode:'trending', genre:0, era:'', searchGenre:0, searchEra:'', radioGenre:0, radioEra:'', range:'week',
-    query:'', stationSearch:'', libraryView:'saved', playlistId:''};
+    query:'', stationSearch:'', libraryView:'saved', playlistId:'',
+    source:load('source', '') === 'independent' ? 'independent' : 'releases', country:load('storefront', 'PH')};
   const presets = [['off','Off'], ['flat','Flat'], ['pop','Pop'], ['rock','Rock'], ['hiphop','Hip-hop'], ['jazz','Jazz'],
     ['classical','Classical'], ['bass','Bass boost']];
   const tabs = [['discover','Discover','home'], ['search','Search','search'], ['radio','Radio','radio'], ['library','Library','library']];
@@ -46,6 +48,7 @@
   let noticeTimer;
   let request;
   let collectionsRequest;
+  let videoRequest;
   let view;
   let browseScroll = 0;
   let scrubbing = false;
@@ -67,6 +70,11 @@
   let playlists = load('playlists', []);
   const cache = load('catalog', {});
   const classics = catalog.classics().catch(() => []);
+  const releaseSource = () => state.source === 'releases';
+  const releasedTrack = track => track.source === 'Apple Music';
+  const artistOf = track => releases.artistOf(track) || catalog.artistOf(track);
+  const canQueue = track => !track.live && !releasedTrack(track);
+  const storefrontName = () => releases.storefronts.find(([code]) => code === state.country)?.[1] || 'Philippines';
   const toast = message => {
     clearTimeout(noticeTimer);
     const output = $('toast');
@@ -153,6 +161,12 @@
       '<option value="">All decades</option>' + catalog.decades.filter(year => !radio || year >= 1930).map(year =>
         '<option value="' + year + '"' + (String(year) === current ? ' selected' : '') + '>' + year + 's</option>').join('') + '</select></label>';
   }
+
+  function storefrontSelect() {
+    return '<label class="select">' + icon('down') + '<span class="sr-only">Chart country</span><select id="storefront">' +
+      releases.storefronts.map(([code, name]) => '<option value="' + code + '"' + (code === state.country ? ' selected' : '') + '>' +
+        esc(name) + '</option>').join('') + '</select></label>';
+  }
   function searchBox(value, prompt) {
     return '<form id="search-form" role="search" class="search-form">' + icon('search') +
       '<input type="search" id="query" value="' + esc(value) + '" maxlength="120" autocomplete="off" autocapitalize="none" ' +
@@ -161,24 +175,31 @@
   function renderScreen(moveTop = false) {
     tabBar();
     const main = $('browse');
+    const official = releaseSource();
+    const sourceTabs = segments([['releases','Official releases'], ['independent','Independent']], state.source, 'catalog');
     if (state.tab === 'discover') {
       main.innerHTML = '<div class="page-head"><h1>Discover</h1></div>' +
-        segments([['trending','Trending'], ['latest','New releases'], ['eras','By decade']], state.mode, 'mode') +
+        sourceTabs + segments(official ? [['trending','Top songs'], ['latest','Latest chart releases']] :
+          [['trending','Trending'], ['latest','New releases'], ['eras','By decade']], state.mode, 'mode') +
         (state.mode === 'trending' && state.genre === 0 ?
+          (official ? '<section class="hero"><div class="hero-inner"><h2>Play the charts</h2><div class="chart-actions">' +
+            action('Philippines', 'video-chart', 'PH', 'button primary', icon('play')) +
+            action('Worldwide', 'video-chart', 'global', 'button', icon('play')) + '</div></div></section>' :
           '<section class="hero"><div class="hero-inner"><p>AUDIUS CHARTS</p><h2>In rotation</h2>' +
           '<button class="button primary" type="button" data-action="play-all" id="hero-play" disabled>' + icon('play') +
-          '<span>Play the chart</span></button></div></section>' : '') +
+          '<span>Play the chart</span></button></div></section>') : '') +
         genres(state.genre) + '<div class="filters">' +
-        (state.mode === 'eras' ? eraSelect(state.era) : state.mode === 'trending' ?
+        (official ? storefrontSelect() : state.mode === 'eras' ? eraSelect(state.era) : state.mode === 'trending' ?
           '<label class="select">' + icon('down') + '<span class="sr-only">Trending period</span><select id="range">' +
           [['week','This week'], ['month','This month'], ['allTime','All time']].map(([range,label]) =>
             '<option value="' + range + '"' + (state.range === range ? ' selected' : '') + '>' + label + '</option>').join('') +
           '</select></label>' : '') +
         (state.mode === 'eras' && state.era && Number(state.era) >= 1930 ? action(state.era + 's radio', 'era-radio', state.era, 'text-button', icon('radio')) :
           state.mode === 'trending' && !state.genre ? action('Top 40 radio', 'top-radio', undefined, 'text-button', icon('radio')) : '') +
-        '</div><div id="collections"></div><div id="music-list"></div>';
+        '</div>' + (official ? '<div id="music-list"></div><div id="collections"></div>' :
+          '<div id="collections"></div><div id="music-list"></div>');
     } else if (state.tab === 'search') {
-      main.innerHTML = '<div class="page-head"><h1>Search</h1></div>' + searchBox(state.query, 'Songs or artists') +
+      main.innerHTML = '<div class="page-head"><h1>Search</h1></div>' + sourceTabs + searchBox(state.query, 'Songs or artists') +
         genres(state.searchGenre) + '<div class="filters">' + eraSelect(state.searchEra) + '</div><div id="collections"></div><div id="music-list"></div>';
     } else if (state.tab === 'radio') {
       main.innerHTML = '<div class="page-head"><h1>Radio</h1><p>Live stations by genre and decade</p></div>' +
@@ -201,14 +222,16 @@
     const {tab, mode, genre, era, range, query, searchGenre, searchEra, radioGenre, radioEra, stationSearch} = state;
     if (tab === 'radio') return {tab, genre: catalog.radioGenres[radioGenre], era:radioEra, q:stationSearch.trim()};
     if (tab === 'library') return {tab};
-    if (tab === 'search') return {tab, mode:'search', genre:catalog.genres[searchGenre], era:searchEra, range:'allTime', q:query.trim()};
-    return {tab, mode, genre:catalog.genres[genre], era:mode === 'eras' ? era : '', range, q:''};
+    const released = releaseSource() ? {source:'releases', country:state.country} : {};
+    if (tab === 'search') return {tab, mode:'search', genre:catalog.genres[searchGenre], era:searchEra, range:'allTime', q:query.trim(), ...released};
+    return {tab, mode, genre:catalog.genres[genre], era:mode === 'eras' ? era : '', range, q:'', ...released};
   }
 
   function label() {
     if (state.tab === 'library') return activePlaylist()?.name || (state.libraryView === 'saved' ? 'Liked music' : 'Listen again');
     if (state.tab === 'radio') return state.radioEra ? state.radioEra + 's stations' : 'Live stations';
     if (state.tab === 'search') return 'Songs';
+    if (releaseSource()) return (state.mode === 'latest' ? 'Latest chart releases' : 'Top songs') + ' · ' + storefrontName();
     if (state.mode === 'latest') return 'New on Audius';
     if (state.mode === 'eras') return state.era ? state.era + 's recordings' : 'Recordings across decades';
     return 'Trending on Audius';
@@ -224,10 +247,10 @@
 
   function trackRow(track, index, ranked) {
     items.set(track.id, track);
-    const metadata = track.live ? [track.artist, 'Live'] : [track.artist, track.album, track.year, track.source];
+    const metadata = track.live ? [track.artist, 'Live'] : [catalog.artistLabel(track), track.album, track.year, track.source];
     return '<li class="track' + (media.track?.id === track.id ? ' current' : '') + '" data-track="' + esc(track.id) + '">' +
       '<button type="button" class="track-main" data-action="track" data-value="' + esc(track.id) + '">' +
-      (ranked ? '<span class="rank">' + (index + 1) + '</span>' : '') + artwork(track) +
+      (ranked ? '<span class="rank">' + (track.rank || index + 1) + '</span>' : '') + artwork(track) +
       '<span class="track-copy"><strong>' + esc(track.title) + '</strong><small>' + metadata.filter(Boolean).map(esc).join(' · ') + '</small></span>' +
       (!track.live && track.duration ? '<span class="length">' + format(track.duration) + '</span>' : '') +
       '</button>' + iconButton('more', 'Options for ' + track.title, 'menu', track.id) + '</li>';
@@ -256,8 +279,8 @@
     } else if (view?.saved && failures) message = 'Showing saved catalog results while some sources reconnect.';
     else if (failures) message = 'Some sources didn’t respond.';
     element.innerHTML = '<div class="section-title"><h2>' + esc(label()) + '</h2>' +
-      '<div class="section-actions">' + (activePlaylist() && shown.length ? action('Play', 'play-all', undefined, 'text-button', icon('play')) : '') +
-      (shown.length > 1 && rows.some(item => !item.live) ? action('Shuffle', 'shuffle', undefined, 'text-button', icon('shuffle')) : '') + '</div></div>' +
+      '<div class="section-actions">' + (activePlaylist() && rows.some(canQueue) ? action('Play', 'play-all', undefined, 'text-button', icon('play')) : '') +
+      (rows.filter(canQueue).length > 1 ? action('Shuffle', 'shuffle', undefined, 'text-button', icon('shuffle')) : '') + '</div></div>' +
       (message ? '<p class="state" role="status">' + esc(message) + '</p>' : '') +
       (shown.length ? '<ol class="tracks">' + shown.map((track, index) => trackRow(track, index, ranked)).join('') + '</ol>' : '') +
       (failures && !busy ? action('Retry', 'refresh', undefined, 'button wide') : '') +
@@ -282,7 +305,8 @@
     const filter = options();
     const key = JSON.stringify(filter);
     const saved = cache[key];
-    view = {key, filter, items:saved?.items || [], more:Boolean(saved?.more), saved:Boolean(saved), page:0, show:limit, failures:0, busy:false};
+    const show = filter.tab === 'discover' && filter.source === 'releases' ? 10 : limit;
+    view = {key, filter, items:saved?.items || [], more:Boolean(saved?.more), saved:Boolean(saved), page:0, show, failures:0, busy:false};
     if (filter.tab === 'search' && !filter.q && !filter.genre.radio && !filter.era) {
       renderList();
       return;
@@ -294,7 +318,7 @@
   async function fetchView(append) {
     const current = view;
     if (!current || current.busy) return;
-    const {tab, mode, q, genre, era, range} = current.filter;
+    const {tab, mode, q, genre, era, range, source, country} = current.filter;
     const controller = new AbortController();
     request = controller;
     const page = append ? current.page + 1 : 0;
@@ -305,6 +329,10 @@
     const deadline = setTimeout(() => controller.abort(), 23000);
     let feeds;
     if (tab === 'radio') feeds = [catalog.stations(q, genre, era, page, signal)];
+    else if (source === 'releases') {
+      const recording = q ? releases.search(q, country, signal) : releases.chart(country, 'songs', signal, genre);
+      feeds = [recording.then(items => ({items:items.filter(track => releases.genreMatch(track, genre)), more:false}))];
+    }
     else {
       feeds = [];
       if (mode === 'trending' || mode === 'latest' || !era || Number(era) >= 2010) {
@@ -322,8 +350,10 @@
     const success = results.filter(result => result.status === 'fulfilled').map(result => result.value);
     const failures = results.length - success.length;
     let songs = catalog.merge(success.flatMap(feed => feed.items));
-    if (tab !== 'radio') songs = songs.filter(item => catalog.inEra(item, era) && (!q || catalog.score(item, q)));
-    if (q && tab !== 'radio') songs.sort((a, b) => catalog.score(b, q) - catalog.score(a, q) || (b.popularity || 0) - (a.popularity || 0));
+    const score = source === 'releases' ? releases.searchScore : catalog.score;
+    if (tab !== 'radio') songs = songs.filter(item => catalog.inEra(item, era) && (!q || score(item, q)));
+    if (q && tab !== 'radio') songs.sort((a, b) => score(b, q) - score(a, q) || (b.popularity || 0) - (a.popularity || 0));
+    else if (source === 'releases' && mode === 'latest') songs.sort((a,b) => b.published - a.published);
     else if (mode === 'eras') songs.sort((a, b) => b.year - a.year || (b.popularity || 0) - (a.popularity || 0));
     if (songs.length || !failures) {
       current.items = catalog.merge((append ? current.items : []).concat(songs, !append && failures ? current.items : []));
@@ -368,13 +398,13 @@
     } else if (view?.filter.tab === 'discover' && view.filter.mode !== 'eras') {
       const featured = new Map();
       for (const track of view.items) {
-        const artist = catalog.artistOf(track);
+        const artist = artistOf(track);
         if (artist && !featured.has(artist.id)) featured.set(artist.id, artist);
         if (featured.size === 10) break;
       }
       const latest = view.filter.mode === 'latest';
-      if (featured.size) content += collectionSection(latest ? 'Artists with new tracks' : 'Trending artists', [...featured.values()], 'artist');
-      if (view.albums?.length) content += collectionSection(latest ? 'New albums' : 'Trending albums', view.albums, 'album');
+      if (featured.size) content += collectionSection(view.filter.source === 'releases' ? 'Chart artists' : 'Audius profiles', [...featured.values()], 'artist');
+      if (view.albums?.length) content += collectionSection(view.filter.source === 'releases' ? 'Top albums' : latest ? 'New albums' : 'Trending albums', view.albums, 'album');
     }
     if (root.innerHTML === content) return;
     const scrolls = new Map([...root.querySelectorAll('section')].map(section => [section.getAttribute('aria-label'), section.querySelector('ul')?.scrollLeft || 0]));
@@ -383,7 +413,7 @@
   }
 
   async function loadCollections(current, openExactArtist) {
-    const {tab, mode, q, genre, era, range} = current.filter;
+    const {tab, mode, q, genre, era, range, source, country} = current.filter;
     const search = tab === 'search' && Boolean(q);
     const discover = tab === 'discover' && mode !== 'eras' && !genre.radio;
     if (!search && !discover) return;
@@ -393,8 +423,8 @@
     current.artistLoading = search;
     renderCollections();
     try {
-      if (search) current.artists = await catalog.artists(q, controller.signal);
-      else current.albums = await catalog.featuredAlbums(mode, range, controller.signal);
+      if (search) current.artists = await (source === 'releases' ? releases.artists(q, country, controller.signal) : catalog.artists(q, controller.signal));
+      else current.albums = await (source === 'releases' ? releases.chart(country, 'albums', controller.signal) : catalog.featuredAlbums(mode, range, controller.signal));
     } catch (_) {
       current.artistError = search;
     } finally {
@@ -458,7 +488,8 @@
         '<p>' + (artist ? 'Artist' : 'Album') + (entry.year ? ' · ' + entry.year : '') + '</p>' +
         '<h1 id="detail-title" tabindex="-1">' + esc(entry.title) + '</h1>' +
         (entry.artist ? action(entry.artist.title, 'open-artist', entry.artist.id, 'text-button artist-link') :
-          entry.handle ? '<p>@' + esc(entry.handle) + ' · Audius</p>' : '') + '</div></div>' +
+          entry.handle ? '<p>@' + esc(entry.handle) + ' · Audius profile</p>' : '') +
+        (entry.page ? action('Open in Apple Music', 'external-music', entry.page, 'text-button artist-link', icon('external')) : '') + '</div></div>' +
         (artist ? '<div id="detail-albums"></div>' : '') + '<div id="detail-tracks"></div>';
       if (artist) renderDetailPage(page, 'albums');
       renderDetailPage(page, 'tracks');
@@ -484,8 +515,8 @@
       if (scroll && root.querySelector('ul')) root.querySelector('ul').scrollLeft = scroll;
     } else {
       root.innerHTML = '<div class="section-title"><h2>Songs</h2><div class="section-actions">' +
-        (rows.length ? action('Play', 'play-all', undefined, 'text-button', icon('play')) : '') +
-        (rows.length > 1 ? action('Shuffle', 'shuffle', undefined, 'text-button', icon('shuffle')) : '') + '</div></div>' +
+        (rows.some(canQueue) ? action('Play', 'play-all', undefined, 'text-button', icon('play')) : '') +
+        (rows.filter(canQueue).length > 1 ? action('Shuffle', 'shuffle', undefined, 'text-button', icon('shuffle')) : '') + '</div></div>' +
         (rows.length ? '<ol class="tracks">' + rows.map((track, index) => trackRow(track, index, page.kind === 'album')).join('') + '</ol>' : '') + controls;
     }
   }
@@ -501,8 +532,13 @@
     const next = group.page + 1;
     const deadline = setTimeout(() => controller.abort(), 14500);
     try {
-      const feed = await (page.kind === 'artist' ? catalog.artistMusic(page.entry.id, section, next, controller.signal) :
+      const feed = await (page.entry.id.startsWith('apple:') ? releases.collection(page.entry, section, page.kind === 'artist', controller.signal) :
+        page.kind === 'artist' ? catalog.artistMusic(page.entry.id, section, next, controller.signal) :
         catalog.releaseTracks(page.entry, controller.signal));
+      if (feed.creditedName) {
+        page.entry.title = feed.creditedName;
+        if (currentDetail() === page) $('detail-title').textContent = feed.creditedName;
+      }
       const byId = new Map(group.items.map(item => [item.id, item]));
       for (const item of feed.items) if (!byId.has(item.id)) byId.set(item.id, item);
       group.items = [...byId.values()];
@@ -522,10 +558,36 @@
     return currentDetail()?.tracks.items || localRows();
   }
 
+  async function playRelease(track) {
+    if (videoRequest) videoRequest.abort();
+    const controller = new AbortController();
+    videoRequest = controller;
+    const fallback = '<div class="menu-actions">' +
+      action('Search on YouTube Music', 'external-music', 'https://music.youtube.com/search?q=' +
+        encodeURIComponent(track.title + ' ' + track.artist + ' official audio'), 'button', icon('search')) +
+      (track.page ? action('Open in Apple Music', 'source', track.id, 'button', icon('external')) : '') + '</div>';
+    setMenu('release', menuHeader(track.title) + '<p>' + esc([track.artist, track.album].filter(Boolean).join(' · ')) +
+      '</p><p id="release-status" role="status">Looking for an official stream…</p>' + fallback);
+    const deadline = setTimeout(() => controller.abort(), 20000);
+    let video = '';
+    try { video = await releases.findVideo(track, controller.signal); }
+    catch (_) { /* A missing or unavailable match leaves the original provider links. */ }
+    finally { clearTimeout(deadline); }
+    if (videoRequest !== controller) return;
+    videoRequest = null;
+    if (!$('menu').open || $('menu').dataset.panel !== 'release') return;
+    if (video && send('music-video', {id:video})) {
+      $('menu').close();
+      return;
+    }
+    $('release-status').textContent = 'No verified in-app stream for this recording.';
+  }
+
   function play(track, available) {
     if (!track) return;
+    if (releasedTrack(track)) { playRelease(track); return; }
     if (media.track?.id === track.id) { send('toggle'); return; }
-    const rows = (available || playableRows()).filter(item => Boolean(item.live) === Boolean(track.live));
+    const rows = (available || playableRows()).filter(item => !releasedTrack(item) && Boolean(item.live) === Boolean(track.live));
     const queue = currentDetail() ? rows : catalog.merge(rows);
     if (!queue.some(item => item.id === track.id)) queue.unshift(track);
     const selected = queue.findIndex(item => item.id === track.id);
@@ -534,7 +596,7 @@
   }
 
   function playAll(shuffle) {
-    const tracks = playableRows().filter(item => !item.live);
+    const tracks = playableRows().filter(canQueue);
     if (shuffle) {
       for (let i = tracks.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -658,12 +720,13 @@
   function openOptions(track) {
     if (!track) return;
     const exists = liked.some(item => item.id === track.id);
-    setMenu('track', menuHeader(track.title) + '<p>' + esc([track.artist, track.source, track.license].filter(Boolean).join(' · ')) + '</p><div class="menu-actions">' +
+    setMenu('track', menuHeader(track.title) + '<p>' + esc([catalog.artistLabel(track), track.source, track.license].filter(Boolean).join(' · ')) + '</p><div class="menu-actions">' +
+      (releasedTrack(track) ? action('Play recording', 'track', track.id, 'button', icon('play')) : '') +
       action(exists ? 'Remove from Liked' : 'Save to Liked', 'like', track.id, 'button', icon('heart')) +
       (!track.live ? action('Add to playlist','playlist-picker',track.id,'button',icon('add')) : '') +
-      (catalog.artistOf(track) ? action('View artist','track-artist',track.id,'button',icon('artist')) : '') +
+      (artistOf(track) ? action(track.source === 'Audius' ? 'View uploader profile' : 'View artist','track-artist',track.id,'button',icon('artist')) : '') +
       (activePlaylist()?.tracks.some(item => item.id === track.id) ? action('Remove from this playlist','playlist-remove',track.id,'button') : '') +
-      (media.track && media.track.id !== track.id ? action('Play next', 'enqueue', track.id, 'button', icon('add')) : '') +
+      (media.track && media.track.id !== track.id && !releasedTrack(track) ? action('Play next', 'enqueue', track.id, 'button', icon('add')) : '') +
       (track.page ? action('Open original source', 'source', track.id, 'button', icon('external')) : '') +
       (track.licenseUrl ? action('View license', 'license', track.id, 'button', icon('external')) : '') + '</div>');
   }
@@ -688,7 +751,7 @@
         iconButton('next','Next','next',undefined,'icon-button mini-next') +
         '</div><progress id="mini-progress" max="1000" aria-label="Track progress"></progress>';
     }
-    const subtitle = media.message || (track.live ? 'Live radio' : track.artist);
+    const subtitle = media.message || (track.live ? 'Live radio' : catalog.artistLabel(track));
     if ($('mini-detail').textContent !== subtitle) $('mini-detail').textContent = subtitle;
     const progress = $('mini-progress');
     progress.hidden = track.live || !media.duration;
@@ -711,9 +774,9 @@
         iconButton('more','Track options','menu',track.id) + '</div>' +
         (showQueue ? '<div class="queue"><h2>Queue</h2>' + media.queue.map((item, index) =>
           '<button type="button" data-action="skip" data-value="' + index + '"' + (index === media.index ? ' aria-current="true"' : '') + '>' +
-          '<span>' + (index + 1) + '</span><span><strong>' + esc(item.title) + '</strong><small>' + esc(item.artist) + '</small></span></button>').join('') +
+          '<span>' + (index + 1) + '</span><span><strong>' + esc(item.title) + '</strong><small>' + esc(catalog.artistLabel(item)) + '</small></span></button>').join('') +
           '</div>' : '<div class="large-art">' + artwork(track, true) + '</div>') +
-        '<div class="now-meta"><div><h2>' + esc(track.title) + '</h2><p>' + esc([track.artist, track.year].filter(Boolean).join(' · ')) +
+        '<div class="now-meta"><div><h2>' + esc(track.title) + '</h2><p>' + esc([catalog.artistLabel(track), track.year].filter(Boolean).join(' · ')) +
         '</p></div>' + iconButton('heart',exists ? 'Remove from Liked' : 'Save to Liked','like',track.id,'icon-button ' + (exists ? 'liked' : '')) + '</div>' +
         (track.live ? '<p class="live-label"><span></span> Live radio</p>' :
           '<div class="timeline"><input id="position" type="range" min="0" max="1" value="0" aria-label="Track position">' +
@@ -763,6 +826,15 @@
     const track = items.get(value);
     switch (operation) {
       case 'tab': go(value); break;
+      case 'catalog':
+        if (value === state.source) break;
+        state.source = value;
+        save('source', value);
+        if (releaseSource() && state.mode === 'eras') state.mode = 'trending';
+        view = null;
+        renderScreen();
+        startView();
+        break;
       case 'mode': state.mode = value; view = null; renderScreen(); startView(); break;
       case 'genre':
         state[state.tab === 'radio' ? 'radioGenre' : state.tab === 'search' ? 'searchGenre' : 'genre'] = Number(value);
@@ -837,6 +909,8 @@
       case 'play-all': playAll(false); break;
       case 'shuffle': playAll(true); break;
       case 'track': play(track); break;
+      case 'video-chart': send('music-video', {chart:value}); break;
+      case 'external-music': send('open', {url:value}); break;
       case 'open-artist': openDetail('artist', artists.get(value)); break;
       case 'open-album': openDetail('album', albums.get(value)); break;
       case 'detail-back': backDetail(); break;
@@ -844,7 +918,7 @@
       case 'track-artist':
         $('menu').close();
         if ($('player').open) $('player').close();
-        openDetail('artist', catalog.artistOf(track));
+        openDetail('artist', artistOf(track));
         break;
       case 'open-player':
         if (media.track) {
@@ -887,6 +961,10 @@
     if (event.target.id === 'era') {
       state[state.tab === 'radio' ? 'radioEra' : state.tab === 'search' ? 'searchEra' : 'era'] = event.target.value;
       startView();
+    } else if (event.target.id === 'storefront') {
+      state.country = event.target.value;
+      save('storefront', state.country);
+      startView();
     } else if (event.target.id === 'range') {
       state.range = event.target.value;
       startView();
@@ -911,6 +989,11 @@
     if (event.target.tagName === 'IMG' && event.target.closest('.cover')) event.target.remove();
   }, true);
   $('player').addEventListener('close', () => { scrubbing = false; });
+  $('menu').addEventListener('close', () => {
+    if ($('menu').open || !videoRequest) return;
+    videoRequest.abort();
+    videoRequest = null;
+  });
   window.addEventListener('online', () => { if (view && view.failures) startView(); });
   window.ZukiMix = {back() {
     if ($('menu').open) { $('menu').close(); return true; }
