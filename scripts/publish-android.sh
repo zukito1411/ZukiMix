@@ -8,16 +8,18 @@ sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
 : "${sdk:?Set ANDROID_HOME or ANDROID_SDK_ROOT.}"
 : "${GITHUB_REPOSITORY:?Set the GitHub repository.}"
 : "${GITHUB_SHA:?Set the release commit.}"
-: "${GITHUB_RUN_NUMBER:?Set the release number.}"
+: "${ZUKIMIX_NATIVE_VERSION:?Set the native APK version.}"
+: "${ZUKIMIX_NATIVE_UNSIGNED:?Set the unsigned native APK path.}"
 apksigner="$sdk/build-tools/36.0.0/apksigner"
 vault_tag="zukimix-private-signing-vault-v1"
 vault_file="ZukiMix-private-signing-vault-v1.tar.gz"
-# Pins the signer of ZukiMix 1.0.0 for in-place Android upgrades.
+# Reuse the stable ZukiMix release key for native builds.
 expected="6ecb1d051a00302d9542fe1f87f55c41b6b23262d9b695e4ff4f97a390069f6f"
-version="1.0.$GITHUB_RUN_NUMBER"
-tag="android-v$version"
-asset="ZukiMix-$version.apk"
-apk="build/$asset"
+version="$ZUKIMIX_NATIVE_VERSION"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+tag="native-v$version"
+asset="ZukiMix-Native-UI-$version.apk"
+apk="$(dirname -- "$ZUKIMIX_NATIVE_UNSIGNED")/$asset"
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 
@@ -49,12 +51,14 @@ signer="$(keytool -exportcert -keystore "$work/keystore" -alias "$alias" -storep
 [[ "$signer" == "$expected" ]] || fail 'The key does not match the original ZukiMix APK certificate.'
 "$apksigner" sign --ks "$work/keystore" --ks-key-alias "$alias" \
     --ks-pass "file:$work/store-password" --key-pass "file:$work/key-password" \
-    --out "$apk" build/ZukiMix-unsigned.apk
+    --out "$apk" "$ZUKIMIX_NATIVE_UNSIGNED"
 actual="$("$apksigner" verify --print-certs "$apk" | awk '/Signer #1 certificate SHA-256 digest:/ { print $NF }')"
 [[ "$actual" == "$expected" ]] || fail 'The signed APK certificate failed verification.'
-"$sdk/build-tools/36.0.0/zipalign" -c 4 "$apk"
+"$sdk/build-tools/36.0.0/zipalign" -c -P 16 4 "$apk"
 
-printf '%s\n' "Android APK for ZukiMix $version." '' "Commit: $GITHUB_SHA" "Signer SHA-256: $expected" > "$work/notes.md"
+printf '%s\n' "Native UI APK for ZukiMix $version." '' \
+    'The test-signed 9.47.52 preview requires a clean installation when moving to this signing key.' '' \
+    "Commit: $GITHUB_SHA" "Signer SHA-256: $expected" > "$work/notes.md"
 latest=--latest=false
 main_head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
 if [[ "$main_head" == "$GITHUB_SHA" ]]; then latest=--latest; fi

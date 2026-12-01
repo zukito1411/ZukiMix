@@ -67,17 +67,24 @@ class AndroidXml:
         self.indexes = {}
         self.names = {}
         _, pool_header, pool_size = chunk_header(data, header)
+        utf8 = bool(struct.unpack_from("<I", data, header + 16)[0] & 0x100)
         data_start = header + struct.unpack_from("<I", data, header + 20)[0]
         for index in range(self.count):
             offset = data_start + struct.unpack_from("<I", data, header + pool_header + 4 * index)[0]
-            # Only short ASCII attribute and element names need to be indexed.
-            if data[offset] < 128 and data[offset + 1] < 128:
-                start = offset + 2
-                value = data[start:start + data[offset + 1]]
-                if value.isascii():
-                    name = value.decode("ascii")
-                    self.indexes.setdefault(name, index)
-                    self.names[index] = name
+            start = offset + 2
+            # Only short attribute and element names need to be indexed.
+            if utf8:
+                end = start + data[offset + 1]
+                if data[offset] >= 128 or data[offset + 1] >= 128 or not data[start:end].isascii():
+                    continue
+                name = data[start:end].decode("ascii")
+            else:
+                length = struct.unpack_from("<H", data, offset)[0]
+                if length >= 0x8000:
+                    continue
+                name = data[start:start + 2 * length].decode("utf-16le")
+            self.indexes.setdefault(name, index)
+            self.names[index] = name
         offset = header + pool_size
         map_kind, map_header, map_size = chunk_header(data, offset)
         self.resources = []

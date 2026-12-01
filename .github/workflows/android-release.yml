@@ -1,8 +1,14 @@
-name: ZukiMix Android APK
+name: ZukiMix Native UI APK
 
 on:
   push:
     branches: [main]
+    paths:
+      - .github/workflows/android-release.yml
+      - scripts/build-android.sh
+      - scripts/publish-android.sh
+      - scripts/prune-android-releases.sh
+      - tools/apk-branding/**
   workflow_dispatch:
 
 concurrency:
@@ -27,25 +33,25 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Verify assets and build the APK
+      - name: Verify the APK base and apply native updates
+        id: build
         run: |
-          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
-          test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
-          node --check android/assets/catalog.js
-          node --check android/assets/releases.js
-          node --check android/assets/app.js
-          ZUKIMIX_VERSION_CODE="$((GITHUB_RUN_NUMBER + 1))" bash scripts/build-android.sh
+          bash scripts/build-android.sh --build-number "$GITHUB_RUN_NUMBER" --github-output "$GITHUB_OUTPUT"
 
       - name: Sign and publish the versioned APK
+        if: steps.build.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          ZUKIMIX_NATIVE_VERSION: ${{ steps.build.outputs.version }}
+          ZUKIMIX_NATIVE_UNSIGNED: ${{ steps.build.outputs.unsigned }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: bash scripts/publish-android.sh
 
-      - name: Keep the five newest published APK releases
+      - name: Keep the five newest published APK releases and the pinned base
+        if: steps.build.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/prune-android-releases.sh

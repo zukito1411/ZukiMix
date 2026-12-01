@@ -1,22 +1,35 @@
-# ZukiMix interface for the supplied APK
+# ZukiMix Native UI updates
 
-This tool applies ZukiMix artwork, dark violet surfaces, and native layout edits to
-the audited 9.47.52 APK. The edits cover the Discover and Library cards, search,
-navigation, settings, the mini-player, and Now Playing. The APK still draws its
-catalog from the original service and uses the original native playback code.
-The tool removes the LiteAPKs promo module and disables its download redirects.
+The [published Native UI 9.47.52 APK](https://github.com/zukito1411/ZukiMix/releases/download/android-v1.0.16/ZukiMix-Native-UI-9.47.52.apk)
+is the production base. The build verifies its SHA-256 and Android signature.
+It produces an exact copy when there are no native changes.
 
-Use Python 3.11 or later with Pillow, Java 21, Android Build Tools 36.0.0, and
-the three dexlib2 dependencies listed in the [cleanup audit](../liteapks-audit/).
-From the repository root, run the following command with local input and output paths.
+## Build an update
+
+Add compiled APK entry files under `updates/`, using their paths inside the
+APK. For example, `updates/res/example.xml` replaces `res/example.xml`. Keep
+all changes needed since the pinned base in this directory. The build runs
+against a fresh copy of the baseline each time.
+
+```sh
+bash scripts/build-android.sh --base-apk /path/to/ZukiMix-Native-UI-9.47.52.apk --build-number 17
+```
+
+The build writes to `build/native/`. When an entry changes, it assigns a new
+Android version and emits an aligned `ZukiMix-unsigned.apk`. GitHub Actions uses
+its run number and the stable release key when publishing an update. The
+baseline is test-signed, so an installation of that APK needs to be replaced
+when moving to the stable release key.
+
+## Reproduce the original restyle
+
+The separate `build.py` tool reproduces the branding, native layout, and
+LiteAPKs promo cleanup that were used to create the baseline. It targets the
+original audited input APK. It uses Python 3.11 or later with Pillow, Java 21,
+Android Build Tools 36.0.0, DejaVu Sans Bold, and the three dexlib2 dependencies
+listed in the [cleanup audit](../liteapks-audit/).
 
 ```sh
 python3 tools/apk-branding/build.py "$input_apk" "$unsigned_apk" \
   --audit-jars "$audit_jars" --build-tools "$ANDROID_SDK_ROOT/build-tools/36.0.0"
 ```
-
-The tool accepts the audited input by SHA-256 and creates an aligned, unsigned
-APK. You can supply a TrueType font for the wordmark via `--font` if DejaVu Sans
-Bold is installed elsewhere. Sign the output using Android's `apksigner` before
-installing. An in-place Android update requires the signing certificate of the
-installed copy.

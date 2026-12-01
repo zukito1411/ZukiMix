@@ -1,8 +1,29 @@
 # ZukiMix
 
-ZukiMix is a free music discovery and listening app for Android. The mini player opens seeking, repeat, and queue controls for native audio. Liked tracks, named playlists, and listening history are stored on the device.
+Native UI 9.47.52 is the base for ZukiMix and its future Android updates.
 
-[Download the latest ZukiMix APK](https://github.com/zukito1411/ZukiMix/releases/latest)
+[Download ZukiMix Native UI 9.47.52](https://github.com/zukito1411/ZukiMix/releases/download/android-v1.0.16/ZukiMix-Native-UI-9.47.52.apk) · [GitHub Releases](https://github.com/zukito1411/ZukiMix/releases)
+
+## Build and release
+
+Set `ANDROID_SDK_ROOT` or `ANDROID_HOME` to an Android SDK with Build Tools 36.0.0 and use Python 3.11 or later with Java installed.
+
+```sh
+bash scripts/build-android.sh
+```
+
+The build downloads and verifies the published baseline against the SHA-256 in
+[`base.json`](tools/apk-branding/base.json). It accepts an existing local copy
+via `--base-apk`. See the [native update workflow](tools/apk-branding/) for how
+to build and ship changes to the APK.
+
+CI publishes changed native builds as `ZukiMix-Native-UI-9.47.52.<build>.apk`
+using the stable ZukiMix release key. The 9.47.52 baseline uses a test certificate,
+so switching from that build to the stable key requires a clean installation.
+The workflow retains the pinned baseline release alongside its normal releases.
+
+<details>
+<summary>Build and usage notes for the earlier standalone app</summary>
 
 ## Find music
 
@@ -25,17 +46,11 @@ ZukiMix’s Android player keeps supported in-app music and radio streams playin
 
 Use JDK 21, Android SDK Platform 35, Android Build Tools 36.0.0, and the shell zip utility. Set ANDROID_SDK_ROOT or ANDROID_HOME and run:
 
-    bash scripts/build-android.sh
+    bash scripts/build-standalone-android.sh
 
 The build writes build/ZukiMix-unsigned.apk. Set ZUKIMIX_KEYSTORE to your release keystore path and provide ZUKIMIX_KEYSTORE_PASSWORD through your local environment or CI secret store to also produce build/ZukiMix-1.0.0.apk. Keep your signing key for the updates you distribute.
 
 The Android package is com.zukito.zukimix. The minimum Android version is 7.0 with a current Android System WebView.
-
-## GitHub releases
-
-Each push to main builds and publishes a versioned APK. The original ZukiMix certificate is required so the APK can update existing installs. The workflow reads the original keystore from the private signing draft. The same key can also be provided through the four Actions secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD.
-
-After publishing, the workflow keeps the five most recently published APK releases. Older release pages and APK downloads are deleted.
 
 ## Credits
 
@@ -50,3 +65,5 @@ After publishing, the workflow keeps the five most recently published APK releas
 - [Wikimedia Commons sound recordings](https://commons.wikimedia.org/wiki/Commons:Sound_recordings) via the [MediaWiki Action API](https://www.mediawiki.org/wiki/API:Imageinfo)
 - [Radio Browser station directory](https://www.radio-browser.info/)
 - Original Zuki mark from [ZukiBox](https://github.com/zukito1411/ZukiBox)
+
+</details>
