@@ -25,8 +25,7 @@
     close:'<path d="m6 6 12 12M18 6 6 18"/>',
     add:'<path d="M12 5v14M5 12h14"/>',
     back:'<path d="m13 5-7 7 7 7m-7-7h14"/>',
-    settings:'<path d="M5 5v14m7-14v14m7-14v14"/><path class="settings-knob" d="M3 9h4m3 6h4m3-7h4" stroke-width="3.5"/>',
-    external:'<path d="M13 4h7v7m0-7-9 9m7 0v6H5V6h6"/>'
+    settings:'<path d="M5 5v14m7-14v14m7-14v14"/><path class="settings-knob" d="M3 9h4m3 6h4m3-7h4" stroke-width="3.5"/>'
   };
   const icon = name => '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     (icons[name] || '') + '</svg>';
@@ -488,8 +487,7 @@
         '<p>' + (artist ? 'Artist' : 'Album') + (entry.year ? ' · ' + entry.year : '') + '</p>' +
         '<h1 id="detail-title" tabindex="-1">' + esc(entry.title) + '</h1>' +
         (entry.artist ? action(entry.artist.title, 'open-artist', entry.artist.id, 'text-button artist-link') :
-          entry.handle ? '<p>@' + esc(entry.handle) + ' · Audius profile</p>' : '') +
-        (entry.page ? action('Open in Apple Music', 'external-music', entry.page, 'text-button artist-link', icon('external')) : '') + '</div></div>' +
+          entry.handle ? '<p>@' + esc(entry.handle) + ' · Audius profile</p>' : '') + '</div></div>' +
         (artist ? '<div id="detail-albums"></div>' : '') + '<div id="detail-tracks"></div>';
       if (artist) renderDetailPage(page, 'albums');
       renderDetailPage(page, 'tracks');
@@ -562,25 +560,22 @@
     if (videoRequest) videoRequest.abort();
     const controller = new AbortController();
     videoRequest = controller;
-    const fallback = '<div class="menu-actions">' +
-      action('Search on YouTube Music', 'external-music', 'https://music.youtube.com/search?q=' +
-        encodeURIComponent(track.title + ' ' + track.artist + ' official audio'), 'button', icon('search')) +
-      (track.page ? action('Open in Apple Music', 'source', track.id, 'button', icon('external')) : '') + '</div>';
     setMenu('release', menuHeader(track.title) + '<p>' + esc([track.artist, track.album].filter(Boolean).join(' · ')) +
-      '</p><p id="release-status" role="status">Looking for an official stream…</p>' + fallback);
+      '</p><p id="release-status" role="status">Checking in-app playback…</p>');
     const deadline = setTimeout(() => controller.abort(), 20000);
     let video = '';
+    let message = 'This recording has no verified stream in ZukiMix.';
     try { video = await releases.findVideo(track, controller.signal); }
-    catch (_) { /* A missing or unavailable match leaves the original provider links. */ }
+    catch (_) { message = 'Couldn’t check this stream. Try again in a moment.'; }
     finally { clearTimeout(deadline); }
     if (videoRequest !== controller) return;
     videoRequest = null;
     if (!$('menu').open || $('menu').dataset.panel !== 'release') return;
-    if (video && send('music-video', {id:video})) {
+    if (video && send('music-video', {id:video, title:track.title})) {
       $('menu').close();
       return;
     }
-    $('release-status').textContent = 'No verified in-app stream for this recording.';
+    $('release-status').textContent = message;
   }
 
   function play(track, available) {
@@ -727,8 +722,15 @@
       (artistOf(track) ? action(track.source === 'Audius' ? 'View uploader profile' : 'View artist','track-artist',track.id,'button',icon('artist')) : '') +
       (activePlaylist()?.tracks.some(item => item.id === track.id) ? action('Remove from this playlist','playlist-remove',track.id,'button') : '') +
       (media.track && media.track.id !== track.id && !releasedTrack(track) ? action('Play next', 'enqueue', track.id, 'button', icon('add')) : '') +
-      (track.page ? action('Open original source', 'source', track.id, 'button', icon('external')) : '') +
-      (track.licenseUrl ? action('View license', 'license', track.id, 'button', icon('external')) : '') + '</div>');
+      (track.page || track.licenseUrl ? action('Source details', 'source-details', track.id, 'button') : '') + '</div>');
+  }
+
+  function showSourceDetails(track) {
+    if (!track) return;
+    const credits = [['Source',track.source], ['License',track.license], ['Recording link',catalog.https(track.page)],
+      ['License link',catalog.https(track.licenseUrl)]];
+    setMenu('source-details', menuHeader('Source details') + '<p>' + esc(track.title) + '</p><dl class="source-details">' +
+      credits.filter(([,value]) => value).map(([label,value]) => '<dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd>').join('') + '</dl>');
   }
 
   function updateToggle(button) {
@@ -910,7 +912,6 @@
       case 'shuffle': playAll(true); break;
       case 'track': play(track); break;
       case 'video-chart': send('music-video', {chart:value}); break;
-      case 'external-music': send('open', {url:value}); break;
       case 'open-artist': openDetail('artist', artists.get(value)); break;
       case 'open-album': openDetail('album', albums.get(value)); break;
       case 'detail-back': backDetail(); break;
@@ -936,8 +937,7 @@
         if (track && send('enqueue', {item:track})) toast('Added next in the queue');
         $('menu').close();
         break;
-      case 'source': if (track) send('open',{url:track.page}); break;
-      case 'license': if (track) send('open',{url:track.licenseUrl}); break;
+      case 'source-details': showSourceDetails(track); break;
       case 'show-queue': showQueue = !showQueue; renderPlayer(); break;
       case 'toggle':
       case 'next':

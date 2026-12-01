@@ -166,16 +166,8 @@ public final class MainActivity extends Activity {
                 String chart = payload.optString("chart");
                 if (!MusicVideoActivity.videoId(video) && !"PH".equals(chart) && !"global".equals(chart)) return;
                 if (service != null && service.isStartingOrPlaying()) service.command("pause", payload);
-                startActivity(new Intent(this, MusicVideoActivity.class).putExtra("id", video).putExtra("chart", chart));
-                return;
-            case "open":
-                String page = Track.https(payload, "url");
-                if (page.isEmpty()) return;
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(page)).addCategory(Intent.CATEGORY_BROWSABLE));
-                } catch (ActivityNotFoundException ignored) {
-                    Toast.makeText(this, "No browser is installed.", Toast.LENGTH_SHORT).show();
-                }
+                startActivity(new Intent(this, MusicVideoActivity.class).putExtra("id", video).putExtra("chart", chart)
+                        .putExtra("title", Track.text(payload, "title", 190)));
                 return;
             case "queue":
                 if (startPlayback(new Intent(this, PlaybackService.class).setAction(PlaybackService.OPEN)

@@ -7,7 +7,7 @@ ZukiMix is a free music discovery and listening app for Android. The mini player
 ## Find music
 
 - **Official releases** shows regional Apple Music and iTunes charts with credited performers. Search opens artists and their albums and filters labeled covers, karaoke, and remixes by default.
-- Tap an official release to look for a matching YouTube recording. When the app finds one, it opens YouTube’s embedded player while the screen is on. The Philippine and worldwide YouTube Music charts can also play in the app. If a track lacks a verified match, the app offers the Apple Music link and a YouTube Music search for that title and artist.
+- Tap an official release to check for a matching stream. Available music videos and charts play inside ZukiMix while its player is visible. Unavailable streams show a message in the app. A link inside the embedded player asks before leaving ZukiMix.
 - **Independent** has Audius, Free Music Archive recordings, and a selection of Wikimedia Commons recordings. Audius results label uploaders when performer credits are unavailable. Archive recordings show their license under the track’s options.
 - **Radio** plays public live stations from Radio Browser, including decade stations and Top 40. Station availability varies by location and broadcaster.
 

@@ -145,6 +145,9 @@ dialog::backdrop { background: #08050cba; }
 .dialog-head h2 { font-size: 1.12rem; min-width: 0; overflow-wrap: anywhere; }
 #menu p { margin: 4px 0 13px; color: var(--muted); font-size: .83rem; }
 .menu-actions { display: grid; gap: 8px; }
+.source-details { margin: 12px 0 0; font-size: .83rem; }
+.source-details dt { margin: 10px 0 3px; font-weight: 700; }
+.source-details dd { margin: 0; color: var(--muted); overflow-wrap: anywhere; user-select: text; }
 .menu-actions .button { justify-content: start; padding-left: 12px; }
 #menu h3 { margin: 15px 0 7px; font-size: .88rem; }
 #menu[data-panel="settings"] { max-height: calc(100% - 20px); }

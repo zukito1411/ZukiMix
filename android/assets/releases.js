@@ -38,8 +38,8 @@
     return address && new URL(address).hostname === 'music.apple.com' ? address : '';
   }
 
-  function artistRecord(id, title, country, page) {
-    return validId(id) && title ? {id:'apple:' + id, title, country, page:releasedPage(page)} : null;
+  function artistRecord(id, title, country) {
+    return validId(id) && title ? {id:'apple:' + id, title, country} : null;
   }
 
   function song(row, country, rank = 0) {
@@ -52,15 +52,14 @@
     return {id:'apple:' + id, title, artist, artistId:row.artistId, album:trim(row.collectionName),
       genre:trim(genre), duration:Math.floor((Number(row.trackTimeMillis) || 0) / 1000),
       year:yearFrom(row.releaseDate), published, rank, releaseCountry:country, source:'Apple Music',
-      page:releasedPage(row.trackViewUrl || row.url), artistPage:releasedPage(row.artistViewUrl || row.artistUrl)};
+      page:releasedPage(row.trackViewUrl || row.url)};
   }
 
   function album(row, country) {
     const id = row.collectionId ?? row.id;
     const title = trim(row.collectionName || row.name);
     return validId(id) && title ? {id:'apple:' + id, title, country,
-      year:yearFrom(row.releaseDate), page:releasedPage(row.collectionViewUrl || row.url),
-      artist:artistRecord(row.artistId, trim(row.artistName), country, row.artistViewUrl || row.artistUrl)} : null;
+      year:yearFrom(row.releaseDate), artist:artistRecord(row.artistId, trim(row.artistName), country)} : null;
   }
 
   function uniqueSongs(items) {
@@ -111,12 +110,12 @@
 
   async function artists(q, country, signal) {
     const rows = await store('search', {q, country, kind:'artists'}, signal);
-    return rows.filter(row => row.wrapperType === 'artist').map(row => artistRecord(row.artistId, trim(row.artistName), country, row.artistLinkUrl))
+    return rows.filter(row => row.wrapperType === 'artist').map(row => artistRecord(row.artistId, trim(row.artistName), country))
       .filter(Boolean).filter(artist => score(artist, q)).sort((first, second) => score(second, q) - score(first, q));
   }
 
   function artistOf(track) {
-    return track?.source === 'Apple Music' ? artistRecord(track.artistId, track.artist, track.releaseCountry, track.artistPage) : null;
+    return track?.source === 'Apple Music' ? artistRecord(track.artistId, track.artist, track.releaseCountry) : null;
   }
 
   async function collection(entry, kind, artistPage, signal) {
