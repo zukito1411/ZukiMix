@@ -1,0 +1,699 @@
+(function () {
+  'use strict';
+
+  const catalog = window.MixCatalog;
+  const $ = id => document.getElementById(id);
+  const limit = 24;
+  const icons = {
+    home:'<path d="m3 11 9-7 9 7v8a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+    search:'<circle cx="10.6" cy="10.6" r="6.5"/><path d="m16 16 4 4"/>',
+    radio:'<path d="M7 6a8 8 0 0 0 0 12m10-12a8 8 0 0 1 0 12M9 9a4 4 0 0 0 0 6m6-6a4 4 0 0 1 0 6"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/>',
+    library:'<path d="M4 5v14m5-14v14m5-13 5 13"/>',
+    play:'<path fill="currentColor" stroke="none" d="M8 4.8v14.4a.8.8 0 0 0 1.2.7l10.5-7.2a.8.8 0 0 0 0-1.4L9.2 4.1a.8.8 0 0 0-1.2.7Z"/>',
+    pause:'<path d="M9 5v14m6-14v14" stroke-width="3.2"/>',
+    next:'<path d="M18 5v14"/><path fill="currentColor" stroke="none" d="M6 5v14l10-7z"/>',
+    previous:'<path d="M6 5v14"/><path fill="currentColor" stroke="none" d="M18 5v14L8 12z"/>',
+    heart:'<path d="M12 20S3.5 14.5 3.5 9a4.5 4.5 0 0 1 8.5-2 4.5 4.5 0 0 1 8.5 2c0 5.5-8.5 11-8.5 11Z"/>',
+    more:'<path d="M5 12h.01m7 0h.01m7 0h.01" stroke-width="3.5"/>',
+    music:'<path d="M10 17V6l9-2v11"/><ellipse cx="7" cy="17" rx="3" ry="2"/><ellipse cx="16" cy="15" rx="3" ry="2"/>',
+    shuffle:'<path d="M3 7h2c5 0 7 10 12 10h4m-3-3 3 3-3 3M3 17h2c2 0 3-2 4-3m4-4c1-2 3-3 4-3h4m-3-3 3 3-3 3"/>',
+    repeat:'<path d="M20 8H7a4 4 0 0 0-4 4m14-7 3 3-3 3M4 16h13a4 4 0 0 0 4-4m-14 7-3-3 3-3"/>',
+    queue:'<path d="M3 6h18M3 11h13M3 16h8"/><path fill="currentColor" stroke="none" d="M15 14v7l6-3.5z"/>',
+    down:'<path d="m6 9 6 6 6-6"/>',
+    close:'<path d="m6 6 12 12M18 6 6 18"/>',
+    add:'<path d="M12 5v14M5 12h14"/>',
+    back:'<path d="m13 5-7 7 7 7m-7-7h14"/>',
+    settings:'<path d="M5 5v14m7-14v14m7-14v14"/><path class="settings-knob" d="M3 9h4m3 6h4m3-7h4" stroke-width="3.5"/>',
+    external:'<path d="M13 4h7v7m0-7-9 9m7 0v6H5V6h6"/>'
+  };
+  const icon = name => '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    (icons[name] || '') + '</svg>';
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, symbol => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[symbol]);
+  const state = {tab:'discover', mode:'trending', genre:0, era:'', searchGenre:0, searchEra:'', radioGenre:0, radioEra:'', range:'week',
+    query:'', stationSearch:'', libraryView:'saved', playlistId:''};
+  const presets = [['off','Off'], ['flat','Flat'], ['pop','Pop'], ['rock','Rock'], ['hiphop','Hip-hop'], ['jazz','Jazz'],
+    ['classical','Classical'], ['bass','Bass boost']];
+  const tabs = [['discover','Discover','home'], ['search','Search','search'], ['radio','Radio','radio'], ['library','Library','library']];
+  const items = new Map();
+  let media = {status:'idle', queue:[]};
+  let port;
+  let searchTimer;
+  let noticeTimer;
+  let request;
+  let view;
+  let scrubbing = false;
+  let playerKey = '';
+  let showQueue = false;
+  let libraryShow = limit;
+
+  function load(key, fallback) {
+    try {
+      const value = JSON.parse(localStorage.getItem('zukimix-' + key));
+      return value ?? fallback;
+    } catch (_) { return fallback; }
+  }
+  function save(key, value) {
+    try { localStorage.setItem('zukimix-' + key, JSON.stringify(value)); } catch (_) {}
+  }
+  let liked = load('liked', []);
+  let recent = load('recent', []);
+  let playlists = load('playlists', []);
+  const cache = load('catalog', {});
+  const classics = catalog.classics().catch(() => []);
+  const toast = message => {
+    clearTimeout(noticeTimer);
+    const output = $('toast');
+    output.textContent = message;
+    output.hidden = false;
+    noticeTimer = setTimeout(() => { output.hidden = true; }, 3500);
+  };
+
+  function send(action, fields) {
+    if (!port) {
+      toast('Open the Android app to play music.');
+      return false;
+    }
+    port.postMessage(JSON.stringify({action, ...fields}));
+    return true;
+  }
+
+  window.addEventListener('message', event => {
+    if (event.source !== null || event.data !== 'zukimix' || event.ports.length !== 1) return;
+    if (port) port.close();
+    port = event.ports[0];
+    port.onmessage = message => {
+      const before = media;
+      try { media = JSON.parse(message.data); } catch (_) { return; }
+      const playing = media.track;
+      if (playing && media.status === 'playing' && recent[0]?.id !== playing.id) {
+        recent = [playing, ...recent.filter(track => track.id !== playing.id)].slice(0, 60);
+        save('recent', recent);
+        if (state.tab === 'library' && state.libraryView === 'recent') renderList();
+      }
+      renderMini(before);
+      renderPlayer();
+      updateSettings();
+      if (before.track?.id !== playing?.id || before.wantPlay !== media.wantPlay) activeRows();
+    };
+  });
+
+  function format(seconds) {
+    const time = Math.max(0, Math.floor(Number(seconds) || 0));
+    const hours = Math.floor(time / 3600);
+    const minutes = Math.floor(time / 60) % 60;
+    const double = value => String(value).padStart(2, '0');
+    return (hours ? hours + ':' + double(minutes) : minutes) + ':' + double(time % 60);
+  }
+
+  function action(label, key, value, className = 'button', visual = '') {
+    return '<button type="button" class="' + className + '" data-action="' + key + '"' +
+      (value === undefined ? '' : ' data-value="' + esc(value) + '"') + '>' + visual + esc(label) + '</button>';
+  }
+  function iconButton(name, label, key, value, className = 'icon-button') {
+    return '<button type="button" class="' + className + '" aria-label="' + esc(label) + '" data-action="' + key + '"' +
+      (value === undefined ? '' : ' data-value="' + esc(value) + '"') + '>' + icon(name) + '</button>';
+  }
+  function artwork(track, eager = false) {
+    const source = catalog.https(track.cover);
+    const shade = Array.from(track.title).reduce((sum, char) => sum + char.codePointAt(0), 0) % 4;
+    return '<span class="cover tone-' + shade + '" aria-hidden="true">' + icon(track.live ? 'radio' : 'music') +
+      (source ? '<img ' + (eager ? '' : 'loading="lazy" ') + 'decoding="async" src="' + esc(source) + '" alt="">' : '') + '</span>';
+  }
+  function tabBar() {
+    $('tabs').innerHTML = tabs.map(([key, label, glyph]) =>
+      '<button type="button" data-action="tab" data-value="' + key + '"' + (state.tab === key ? ' aria-current="page"' : '') +
+      '><span class="nav-icon">' + icon(glyph) + '</span><span>' + label + '</span></button>').join('');
+  }
+  function segments(options, selected, operation) {
+    return '<div class="segments">' + options.map(([key, title]) =>
+      '<button type="button" data-action="' + operation + '" data-value="' + key + '" aria-pressed="' + (key === selected) +
+      '">' + title + '</button>').join('') + '</div>';
+  }
+  function genres(selected, radio = false) {
+    return '<div class="genre-scroll" role="group" aria-label="Genres">' + (radio ? catalog.radioGenres : catalog.genres).map((genre, index) =>
+      '<button type="button" class="pill" aria-pressed="' + (index === selected) + '" data-action="genre" data-value="' + index +
+      '">' + esc(genre.name) + '</button>').join('') + '</div>';
+  }
+  function eraSelect(current, radio = false) {
+    return '<label class="select">' + icon('down') + '<span class="sr-only">Decade</span><select id="era">' +
+      '<option value="">All decades</option>' + catalog.decades.filter(year => !radio || year >= 1930).map(year =>
+        '<option value="' + year + '"' + (String(year) === current ? ' selected' : '') + '>' + year + 's</option>').join('') + '</select></label>';
+  }
+  function searchBox(value, prompt) {
+    return '<form id="search-form" role="search" class="search-form">' + icon('search') +
+      '<input type="search" id="query" value="' + esc(value) + '" maxlength="120" autocomplete="off" autocapitalize="none" ' +
+      'placeholder="' + prompt + '" aria-label="' + prompt + '"><button type="submit" class="search-submit">Search</button></form>';
+  }
+  function renderScreen(moveTop = false) {
+    tabBar();
+    const main = $('main');
+    if (state.tab === 'discover') {
+      main.innerHTML = '<div class="page-head"><h1>Discover</h1></div>' +
+        segments([['trending','Trending'], ['latest','New releases'], ['eras','By decade']], state.mode, 'mode') +
+        (state.mode === 'trending' && state.genre === 0 ?
+          '<section class="hero"><div class="hero-inner"><p>AUDIUS CHARTS</p><h2>In rotation</h2>' +
+          '<button class="button primary" type="button" data-action="play-all" id="hero-play" disabled>' + icon('play') +
+          '<span>Play the chart</span></button></div></section>' : '') +
+        genres(state.genre) + '<div class="filters">' +
+        (state.mode === 'eras' ? eraSelect(state.era) : state.mode === 'trending' ?
+          '<label class="select">' + icon('down') + '<span class="sr-only">Trending period</span><select id="range">' +
+          [['week','This week'], ['month','This month'], ['allTime','All time']].map(([range,label]) =>
+            '<option value="' + range + '"' + (state.range === range ? ' selected' : '') + '>' + label + '</option>').join('') +
+          '</select></label>' : '') +
+        (state.mode === 'eras' && state.era && Number(state.era) >= 1930 ? action(state.era + 's radio', 'era-radio', state.era, 'text-button', icon('radio')) :
+          state.mode === 'trending' && !state.genre ? action('Top 40 radio', 'top-radio', undefined, 'text-button', icon('radio')) : '') +
+        '</div><div id="music-list"></div>';
+    } else if (state.tab === 'search') {
+      main.innerHTML = '<div class="page-head"><h1>Search</h1></div>' + searchBox(state.query, 'Songs or artists') +
+        genres(state.searchGenre) + '<div class="filters">' + eraSelect(state.searchEra) + '</div><div id="music-list"></div>';
+    } else if (state.tab === 'radio') {
+      main.innerHTML = '<div class="page-head"><h1>Radio</h1><p>Live stations by genre and decade</p></div>' +
+        searchBox(state.stationSearch, 'Find a station') + genres(state.radioGenre, true) +
+        '<div class="filters">' + eraSelect(state.radioEra, true) + '</div><div id="music-list"></div>';
+    } else {
+      const active = activePlaylist();
+      main.innerHTML = '<div class="page-head"><h1>Your library</h1></div>' +
+        segments([['saved','Liked'], ['playlists','Playlists'], ['recent','Recent']], state.libraryView, 'library-view') +
+        (active ? '<div class="playlist-nav">' + action('Playlists', 'playlist-back', undefined, 'text-button', icon('back')) +
+          iconButton('more', 'Manage playlist', 'playlist-manage', active.id) + '</div>' : '') +
+        '<div id="music-list"></div>';
+    }
+    if (moveTop) window.scrollTo(0, 0);
+    renderList();
+  }
+
+  function options() {
+    const {tab, mode, genre, era, range, query, searchGenre, searchEra, radioGenre, radioEra, stationSearch} = state;
+    if (tab === 'radio') return {tab, genre: catalog.radioGenres[radioGenre], era:radioEra, q:stationSearch.trim()};
+    if (tab === 'library') return {tab};
+    if (tab === 'search') return {tab, mode:'search', genre:catalog.genres[searchGenre], era:searchEra, range:'allTime', q:query.trim()};
+    return {tab, mode, genre:catalog.genres[genre], era:mode === 'eras' ? era : '', range, q:''};
+  }
+
+  function label() {
+    if (state.tab === 'library') return activePlaylist()?.name || (state.libraryView === 'saved' ? 'Liked music' : 'Listen again');
+    if (state.tab === 'radio') return state.radioEra ? state.radioEra + 's stations' : 'Live stations';
+    if (state.tab === 'search') return 'Songs';
+    if (state.mode === 'latest') return 'New on Audius';
+    if (state.mode === 'eras') return state.era ? state.era + 's recordings' : 'Recordings across decades';
+    return 'Trending on Audius';
+  }
+
+  function localRows() {
+    if (state.tab === 'library') {
+      if (state.libraryView === 'playlists') return activePlaylist()?.tracks || [];
+      return state.libraryView === 'saved' ? liked : recent;
+    }
+    return view?.items || [];
+  }
+
+  function trackRow(track, index, ranked) {
+    items.set(track.id, track);
+    const details = track.live ? [track.artist, 'Live'] : [track.artist, track.year, track.source];
+    return '<li class="track' + (media.track?.id === track.id ? ' current' : '') + '" data-track="' + esc(track.id) + '">' +
+      '<button type="button" class="track-main" data-action="track" data-value="' + esc(track.id) + '">' +
+      (ranked ? '<span class="rank">' + (index + 1) + '</span>' : '') + artwork(track) +
+      '<span class="track-copy"><strong>' + esc(track.title) + '</strong><small>' + details.filter(Boolean).map(esc).join(' · ') + '</small></span>' +
+      (!track.live && track.duration ? '<span class="length">' + format(track.duration) + '</span>' : '') +
+      '</button>' + iconButton('more', 'Options for ' + track.title, 'menu', track.id) + '</li>';
+  }
+
+  function renderList() {
+    const element = $('music-list');
+    if (!element) return;
+    if (state.tab === 'library' && state.libraryView === 'playlists' && !activePlaylist()) {
+      renderPlaylists(element);
+      return;
+    }
+    const rows = localRows();
+    const shown = rows.slice(0, state.tab === 'library' ? libraryShow : view?.show || limit);
+    const empty = state.tab === 'library' ? (activePlaylist() ? 'Open a song’s options to add it to this playlist.' :
+      state.libraryView === 'saved' ? 'Liked tracks and stations will appear here.' : 'Your listening history will appear here.') :
+      state.tab === 'search' && !state.query.trim() && !state.searchGenre && !state.searchEra ? 'Search by song or artist, or choose a genre.' :
+      state.tab === 'radio' ? 'No stations match these filters.' : 'No recordings match these filters.';
+    const busy = Boolean(view?.busy);
+    const failures = view?.failures || 0;
+    const ranked = state.tab === 'discover' && state.mode === 'trending';
+    const canLoadMore = rows.length > shown.length || view?.more;
+    let message = '';
+    if (!shown.length) {
+      message = busy ? 'Finding music…' : failures ? 'The catalog couldn’t be reached.' : empty;
+    } else if (view?.saved && failures) message = 'Showing saved catalog results while some sources reconnect.';
+    else if (failures) message = 'Some sources didn’t respond.';
+    element.innerHTML = '<div class="section-title"><h2>' + esc(label()) + '</h2>' +
+      '<div class="section-actions">' + (activePlaylist() && shown.length ? action('Play', 'play-all', undefined, 'text-button', icon('play')) : '') +
+      (shown.length > 1 && rows.some(item => !item.live) ? action('Shuffle', 'shuffle', undefined, 'text-button', icon('shuffle')) : '') + '</div></div>' +
+      (message ? '<p class="state" role="status">' + esc(message) + '</p>' : '') +
+      (shown.length ? '<ol class="tracks">' + shown.map((track, index) => trackRow(track, index, ranked)).join('') + '</ol>' : '') +
+      (failures && !busy ? action('Retry', 'refresh', undefined, 'button wide') : '') +
+      (canLoadMore ? '<button type="button" class="button wide" data-action="more"' + (busy ? ' disabled' : '') + '>' +
+        (busy ? 'Getting more…' : 'Show more') + '</button>' : '');
+    const hero = $('hero-play');
+    if (hero) hero.disabled = !rows.length;
+  }
+
+  function activeRows() {
+    document.querySelectorAll('.track[data-track]').forEach(row => row.classList.toggle('current', row.dataset.track === media.track?.id));
+  }
+
+  function startView() {
+    if (request) request.abort();
+    request = null;
+    view = null;
+    if (state.tab === 'library') { renderList(); return; }
+    const filter = options();
+    const key = JSON.stringify(filter);
+    const saved = cache[key];
+    view = {key, filter, items:saved?.items || [], more:Boolean(saved?.more), saved:Boolean(saved), page:0, show:limit, failures:0, busy:false};
+    if (filter.tab === 'search' && !filter.q && !filter.genre.radio && !filter.era) {
+      renderList();
+      return;
+    }
+    fetchView(false);
+  }
+
+  async function fetchView(append) {
+    const current = view;
+    if (!current || current.busy) return;
+    const {tab, mode, q, genre, era, range} = current.filter;
+    const controller = new AbortController();
+    request = controller;
+    const page = append ? current.page + 1 : 0;
+    current.busy = true;
+    current.failures = 0;
+    renderList();
+    const signal = controller.signal;
+    const deadline = setTimeout(() => controller.abort(), 23000);
+    let feeds;
+    if (tab === 'radio') feeds = [catalog.stations(q, genre, era, page, signal)];
+    else {
+      feeds = [];
+      if (mode === 'trending' || mode === 'latest' || !era || Number(era) >= 2010) {
+        const kind = mode === 'latest' ? 'latest' : q ? 'search' : 'trending';
+        feeds.push(catalog.audius(kind, q, genre, range, page, signal));
+      }
+      if (mode === 'eras' || mode === 'search') {
+        feeds.push(catalog.archive(q, genre, era, page, signal));
+        if (!append) feeds.push(classics.then(rows => ({items:rows.filter(track => catalog.genreMatch(track, genre)), more:false})));
+      }
+    }
+    const results = await Promise.allSettled(feeds);
+    clearTimeout(deadline);
+    if (view !== current || request !== controller) return;
+    const success = results.filter(result => result.status === 'fulfilled').map(result => result.value);
+    const failures = results.length - success.length;
+    let songs = catalog.merge(success.flatMap(feed => feed.items));
+    if (tab !== 'radio') songs = songs.filter(item => catalog.inEra(item, era) && (!q || catalog.score(item, q)));
+    if (q && tab !== 'radio') songs.sort((a, b) => catalog.score(b, q) - catalog.score(a, q) || (b.popularity || 0) - (a.popularity || 0));
+    else if (mode === 'eras') songs.sort((a, b) => b.year - a.year || (b.popularity || 0) - (a.popularity || 0));
+    if (songs.length || !failures) {
+      current.items = catalog.merge((append ? current.items : []).concat(songs, !append && failures ? current.items : []));
+      if (append && q && tab !== 'radio') current.items.sort((a, b) => catalog.score(b, q) - catalog.score(a, q));
+      current.page = page;
+      current.more = page < 20 && success.some(feed => feed.more);
+      current.saved = Boolean(current.saved && failures);
+      if (!append && current.items.length) {
+        cache[current.key] = {items:current.items.slice(0, 80), more:current.more, time:Date.now()};
+        Object.keys(cache).sort((a, b) => cache[b].time - cache[a].time).slice(20).forEach(key => { delete cache[key]; });
+        save('catalog', cache);
+      }
+    }
+    current.failures = failures;
+    current.busy = false;
+    renderList();
+  }
+
+  function play(track, available) {
+    if (!track) return;
+    if (media.track?.id === track.id) { send('toggle'); return; }
+    const queue = catalog.merge((available || localRows()).filter(item => Boolean(item.live) === Boolean(track.live)));
+    if (!queue.some(item => item.id === track.id)) queue.unshift(track);
+    const selected = queue.findIndex(item => item.id === track.id);
+    const start = Math.max(0, selected - 5);
+    send('queue', {id:track.id, items:queue.slice(start, start + 80)});
+  }
+
+  function playAll(shuffle) {
+    const tracks = localRows().filter(item => !item.live);
+    if (shuffle) {
+      for (let i = tracks.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [tracks[i], tracks[j]] = [tracks[j], tracks[i]];
+      }
+    }
+    if (tracks.length) send('queue', {id:tracks[0].id, items:tracks.slice(0, 80)});
+  }
+
+  function toggleLike(track) {
+    if (!track) return;
+    const exists = liked.some(item => item.id === track.id);
+    liked = exists ? liked.filter(item => item.id !== track.id) : [track, ...liked].slice(0, 300);
+    save('liked', liked);
+    toast(exists ? 'Removed from Liked' : 'Saved to Liked');
+    if (state.tab === 'library') renderList();
+    renderPlayer();
+  }
+
+  function activePlaylist() {
+    if (state.tab === 'library' && state.libraryView === 'playlists') return playlists.find(list => list.id === state.playlistId);
+    return null;
+  }
+
+  function renderPlaylists(element) {
+    element.innerHTML = '<div class="section-title"><h2>Playlists</h2>' +
+      action('New playlist','playlist-form',undefined,'button primary',icon('add')) + '</div>' +
+      (playlists.length ? '<div class="playlist-list">' + playlists.map(list =>
+        '<button type="button" data-action="playlist-open" data-value="' + esc(list.id) + '">' +
+        artwork(list.tracks[0] || {title:list.name}) + '<span class="track-copy"><strong>' + esc(list.name) +
+        '</strong><small>' + list.tracks.length + (list.tracks.length === 1 ? ' song' : ' songs') + '</small></span></button>').join('') + '</div>' :
+        '<p class="state">Create a playlist to group songs from your search or library.</p>');
+  }
+
+  function setMenu(panel, html) {
+    const menu = $('menu');
+    menu.dataset.panel = panel;
+    menu.innerHTML = html;
+    if (!menu.open) menu.showModal();
+  }
+
+  function menuHeader(title) {
+    return '<div class="dialog-head"><h2 id="menu-title">' + esc(title) + '</h2>' + iconButton('close','Close','close-menu') + '</div>';
+  }
+
+  function playlistForm(track, list) {
+    setMenu('playlist-form', menuHeader(list ? 'Rename playlist' : 'New playlist') +
+      '<form id="playlist-form" data-id="' + esc(list?.id) + '" data-track="' + esc(track?.id) + '">' +
+      '<label for="playlist-name">Name</label><input id="playlist-name" required maxlength="55" value="' + esc(list?.name) +
+      '" placeholder="Playlist name" autocomplete="off">' +
+      '<p id="playlist-error" role="status" hidden></p><button type="submit" class="button primary">' +
+      (list ? 'Save name' : 'Create playlist') + '</button></form>');
+    $('playlist-name').focus();
+  }
+
+  function playlistPicker(track) {
+    if (!track) return;
+    setMenu('playlist-picker', menuHeader('Add to playlist') + '<p>' + esc(track.title) + '</p><div class="menu-actions playlist-picker">' +
+      playlists.map(list => '<button type="button" class="button" data-action="playlist-add" data-value="' + esc(list.id) +
+        '" data-track="' + esc(track.id) + '"' + (list.tracks.some(item => item.id === track.id) ? ' disabled' : '') + '>' +
+        esc(list.name) + '</button>').join('') + action('New playlist','playlist-form',track.id,'button primary',icon('add')) + '</div>');
+  }
+
+  function savePlaylists() {
+    save('playlists', playlists);
+    if (state.tab === 'library') renderScreen();
+  }
+
+  function savePlaylistForm(form) {
+    const name = $('playlist-name').value.trim();
+    const list = playlists.find(list => list.id === form.dataset.id);
+    if (!name || playlists.some(existing => existing !== list && existing.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+      const error = $('playlist-error');
+      error.textContent = name ? 'A playlist already has that name.' : 'Enter a name for the playlist.';
+      error.hidden = false;
+      return;
+    }
+    const track = items.get(form.dataset.track);
+    if (list) list.name = name;
+    else playlists.push({id:'playlist-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9),
+      name, tracks:track ? [track] : []});
+    $('menu').close();
+    savePlaylists();
+    toast(track ? 'Added to ' + name : list ? 'Playlist renamed' : 'Playlist created');
+  }
+
+  function showSettings() {
+    setMenu('settings', menuHeader('Settings') + '<h3>Equalizer</h3>' +
+      '<div class="presets" role="group" aria-label="Equalizer preset">' + presets.map(([key,label]) =>
+        '<button type="button" class="pill" data-action="equalizer" data-value="' + key + '">' + label + '</button>').join('') + '</div>' +
+      '<p id="equalizer-status" role="status" hidden></p><h3>Home screen widget</h3>' +
+      action('Add player widget', 'add-widget', undefined, 'button wide', icon('add')));
+    updateSettings();
+  }
+
+  function updateSettings() {
+    const menu = $('menu');
+    if (!menu.open || menu.dataset.panel !== 'settings') return;
+    menu.querySelectorAll('[data-action="equalizer"]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.value === (media.equalizer || 'off')));
+    });
+    const message = media.equalizerStatus === 'unavailable' ? 'The equalizer is unavailable for this device’s current audio output.' :
+      media.equalizerStatus === 'pending' ? 'The preset will apply when a track starts.' : '';
+    const output = $('equalizer-status');
+    output.hidden = !message;
+    if (output.textContent !== message) output.textContent = message;
+  }
+
+  function openOptions(track) {
+    if (!track) return;
+    const exists = liked.some(item => item.id === track.id);
+    setMenu('track', menuHeader(track.title) + '<p>' + esc([track.artist, track.source, track.license].filter(Boolean).join(' · ')) + '</p><div class="menu-actions">' +
+      action(exists ? 'Remove from Liked' : 'Save to Liked', 'like', track.id, 'button', icon('heart')) +
+      (!track.live ? action('Add to playlist','playlist-picker',track.id,'button',icon('add')) : '') +
+      (activePlaylist()?.tracks.some(item => item.id === track.id) ? action('Remove from this playlist','playlist-remove',track.id,'button') : '') +
+      (media.track && media.track.id !== track.id ? action('Play next', 'enqueue', track.id, 'button', icon('add')) : '') +
+      (track.page ? action('Open original source', 'source', track.id, 'button', icon('external')) : '') +
+      (track.licenseUrl ? action('View license', 'license', track.id, 'button', icon('external')) : '') + '</div>');
+  }
+
+  function updateToggle(button) {
+    const label = media.wantPlay ? 'Pause' : 'Play';
+    if (button.getAttribute('aria-label') === label) return;
+    button.setAttribute('aria-label', label);
+    button.innerHTML = icon(media.wantPlay ? 'pause' : 'play');
+  }
+
+  function renderMini(before) {
+    const mini = $('mini');
+    const track = media.track;
+    mini.hidden = !track;
+    document.body.classList.toggle('has-mini', Boolean(track));
+    if (!track) return;
+    if (before.track?.id !== track.id || !mini.firstElementChild) {
+      mini.innerHTML = '<div class="mini-row"><button type="button" class="mini-main" data-action="open-player" aria-label="Now playing">' +
+        artwork(track, true) + '<span class="track-copy"><strong>' + esc(track.title) + '</strong><small id="mini-detail"></small></span></button>' +
+        iconButton('play','Play','toggle',undefined,'icon-button mini-toggle') +
+        iconButton('next','Next','next',undefined,'icon-button mini-next') +
+        '</div><progress id="mini-progress" max="1000" aria-label="Track progress"></progress>';
+    }
+    const subtitle = media.message || (track.live ? 'Live radio' : track.artist);
+    if ($('mini-detail').textContent !== subtitle) $('mini-detail').textContent = subtitle;
+    const progress = $('mini-progress');
+    progress.hidden = track.live || !media.duration;
+    progress.value = media.duration ? Math.min(1000, Math.round(1000 * media.position / media.duration)) : 0;
+    mini.querySelector('.mini-next').hidden = media.queue.length < 2;
+    updateToggle(mini.querySelector('.mini-toggle'));
+  }
+
+  function renderPlayer() {
+    const panel = $('player');
+    const track = media.track;
+    if (!track || !panel.open) return;
+    items.set(track.id, track);
+    const exists = liked.some(item => item.id === track.id);
+    const key = [track.id, media.repeat, exists, showQueue ? media.queue.map(item => item.id).join() : 'art'].join('|');
+    if (key !== playerKey) {
+      playerKey = key;
+      panel.innerHTML = '<div class="now-header">' + iconButton('down','Close player','close-player') +
+        '<div><p id="now-title">Now playing</p><small>' + esc(track.source) + '</small></div>' +
+        iconButton('more','Track options','menu',track.id) + '</div>' +
+        (showQueue ? '<div class="queue"><h2>Queue</h2>' + media.queue.map((item, index) =>
+          '<button type="button" data-action="skip" data-value="' + index + '"' + (index === media.index ? ' aria-current="true"' : '') + '>' +
+          '<span>' + (index + 1) + '</span><span><strong>' + esc(item.title) + '</strong><small>' + esc(item.artist) + '</small></span></button>').join('') +
+          '</div>' : '<div class="large-art">' + artwork(track, true) + '</div>') +
+        '<div class="now-meta"><div><h2>' + esc(track.title) + '</h2><p>' + esc([track.artist, track.year].filter(Boolean).join(' · ')) +
+        '</p></div>' + iconButton('heart',exists ? 'Remove from Liked' : 'Save to Liked','like',track.id,'icon-button ' + (exists ? 'liked' : '')) + '</div>' +
+        (track.live ? '<p class="live-label"><span></span> Live radio</p>' :
+          '<div class="timeline"><input id="position" type="range" min="0" max="1" value="0" aria-label="Track position">' +
+          '<div><span id="elapsed">0:00</span><span id="length">0:00</span></div></div>') +
+        '<div class="transport">' + iconButton('repeat','Repeat ' + media.repeat,'repeat',undefined,'icon-button repeat ' + (media.repeat !== 'off' ? 'selected' : '')) +
+        iconButton('previous','Previous','previous') + iconButton('play','Play','toggle',undefined,'icon-button transport-play') +
+        iconButton('next','Next','next') + iconButton('queue',showQueue ? 'Show artwork' : 'Show queue','show-queue') + '</div>' +
+        '<p id="player-status" class="player-status" role="status"></p>';
+      if (media.repeat === 'one') panel.querySelector('.repeat').insertAdjacentHTML('beforeend', '<span>1</span>');
+    }
+    updateToggle(panel.querySelector('.transport-play'));
+    const slider = $('position');
+    if (slider && !scrubbing) {
+      slider.disabled = !media.duration;
+      slider.max = media.duration || 1;
+      slider.value = media.position || 0;
+      $('elapsed').textContent = format(media.position / 1000);
+      $('length').textContent = format(media.duration / 1000);
+    }
+    const status = $('player-status');
+    if (status.textContent !== media.message) status.textContent = media.message || '';
+  }
+
+  function go(tab) {
+    if (!tabs.some(([key]) => key === tab)) return;
+    if (state.tab === tab) {
+      if (tab === 'search' || tab === 'radio') $('query')?.focus();
+      return;
+    }
+    clearTimeout(searchTimer);
+    state.tab = tab;
+    view = null;
+    renderScreen(true);
+    startView();
+    if (tab === 'search') $('query')?.focus();
+  }
+
+  document.addEventListener('click', event => {
+    if (event.target === $('menu')) $('menu').close();
+    const button = event.target.closest('button[data-action]');
+    if (!button) return;
+    const {action:operation, value} = button.dataset;
+    const track = items.get(value);
+    switch (operation) {
+      case 'tab': go(value); break;
+      case 'mode': state.mode = value; view = null; renderScreen(); startView(); break;
+      case 'genre':
+        state[state.tab === 'radio' ? 'radioGenre' : state.tab === 'search' ? 'searchGenre' : 'genre'] = Number(value);
+        button.parentElement.querySelectorAll('button').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+        if (state.tab === 'discover' && state.mode === 'trending') renderScreen();
+        startView();
+        document.querySelector('.pill[aria-pressed="true"]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+        break;
+      case 'era-radio':
+        state.radioEra = value;
+        state.radioGenre = state.genre;
+        go('radio');
+        break;
+      case 'top-radio':
+        state.radioEra = '';
+        state.radioGenre = catalog.radioGenres.length - 1;
+        go('radio');
+        break;
+      case 'library-view': state.libraryView = value; state.playlistId = ''; libraryShow = limit; renderScreen(); break;
+      case 'playlist-open': state.playlistId = value; libraryShow = limit; renderScreen(true); break;
+      case 'playlist-back': state.playlistId = ''; renderScreen(true); break;
+      case 'playlist-form': playlistForm(track); break;
+      case 'playlist-picker': playlistPicker(track); break;
+      case 'playlist-add': {
+        const list = playlists.find(list => list.id === value);
+        const song = items.get(button.dataset.track);
+        if (list && song && !list.tracks.some(item => item.id === song.id)) {
+          list.tracks.push(song);
+          savePlaylists();
+          toast('Added to ' + list.name);
+        }
+        $('menu').close();
+        break;
+      }
+      case 'playlist-remove': {
+        const list = activePlaylist();
+        if (list) {
+          list.tracks = list.tracks.filter(item => item.id !== value);
+          savePlaylists();
+        }
+        $('menu').close();
+        break;
+      }
+      case 'playlist-manage': {
+        const list = activePlaylist();
+        if (!list) break;
+        setMenu('playlist-manage', menuHeader(list.name) + '<div class="menu-actions">' +
+          action('Rename playlist','playlist-rename',list.id,'button') + action('Delete playlist','playlist-confirm',list.id,'button') + '</div>');
+        break;
+      }
+      case 'playlist-rename': playlistForm(null, activePlaylist()); break;
+      case 'playlist-confirm':
+        setMenu('playlist-confirm', menuHeader('Delete this playlist?') + '<div class="menu-actions">' +
+          action('Delete playlist','playlist-delete',value,'button') + action('Cancel','close-menu',undefined,'button') + '</div>');
+        break;
+      case 'playlist-delete':
+        playlists = playlists.filter(list => list.id !== value);
+        state.playlistId = '';
+        $('menu').close();
+        savePlaylists();
+        break;
+      case 'settings': showSettings(); break;
+      case 'equalizer': send('equalizer',{preset:value}); break;
+      case 'add-widget': send('widget'); break;
+      case 'refresh': startView(); break;
+      case 'more':
+        if (!view) { libraryShow += limit; renderList(); break; }
+        if (view.items.length > view.show) { view.show += limit; renderList(); }
+        else { view.show += limit; fetchView(true); }
+        break;
+      case 'play-all': playAll(false); break;
+      case 'shuffle': playAll(true); break;
+      case 'track': play(track); break;
+      case 'open-player':
+        if (media.track) {
+          $('player').showModal();
+          playerKey = '';
+          renderPlayer();
+          $('player').querySelector('button')?.focus();
+        }
+        break;
+      case 'close-player': $('player').close(); break;
+      case 'menu': openOptions(track); break;
+      case 'close-menu': $('menu').close(); break;
+      case 'like': toggleLike(track); if ($('menu').open) $('menu').close(); break;
+      case 'enqueue':
+        if (track && send('enqueue', {item:track})) toast('Added next in the queue');
+        $('menu').close();
+        break;
+      case 'source': if (track) send('open',{url:track.page}); break;
+      case 'license': if (track) send('open',{url:track.licenseUrl}); break;
+      case 'show-queue': showQueue = !showQueue; renderPlayer(); break;
+      case 'toggle':
+      case 'next':
+      case 'previous':
+      case 'repeat': send(operation); break;
+      case 'skip': send('skip',{index:Number(value)}); break;
+    }
+  });
+
+  document.addEventListener('input', event => {
+    if (event.target.id === 'query') {
+      state[state.tab === 'radio' ? 'stationSearch' : 'query'] = event.target.value;
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(startView, 380);
+    } else if (event.target.id === 'position') {
+      scrubbing = true;
+      $('elapsed').textContent = format(Number(event.target.value) / 1000);
+    }
+  });
+  document.addEventListener('change', event => {
+    if (event.target.id === 'era') {
+      state[state.tab === 'radio' ? 'radioEra' : state.tab === 'search' ? 'searchEra' : 'era'] = event.target.value;
+      startView();
+    } else if (event.target.id === 'range') {
+      state.range = event.target.value;
+      startView();
+    } else if (event.target.id === 'position') {
+      send('seek', {position:Number(event.target.value)});
+      scrubbing = false;
+    }
+  });
+  document.addEventListener('submit', event => {
+    if (event.target.id === 'playlist-form') {
+      event.preventDefault();
+      savePlaylistForm(event.target);
+      return;
+    }
+    if (event.target.id !== 'search-form') return;
+    event.preventDefault();
+    clearTimeout(searchTimer);
+    $('query').blur();
+    startView();
+  });
+  document.addEventListener('error', event => {
+    if (event.target.tagName === 'IMG' && event.target.closest('.cover')) event.target.remove();
+  }, true);
+  $('player').addEventListener('close', () => { scrubbing = false; });
+  window.addEventListener('online', () => { if (view && view.failures) startView(); });
+  window.ZukiMix = {back() {
+    if ($('menu').open) { $('menu').close(); return true; }
+    if ($('player').open) { $('player').close(); return true; }
+    if (activePlaylist()) { state.playlistId = ''; renderScreen(true); return true; }
+    if (state.tab !== 'discover') { go('discover'); return true; }
+    return false;
+  }};
+  document.querySelector('.header-search').innerHTML = icon('search');
+  document.querySelector('.header-settings').innerHTML = icon('settings');
+  renderScreen();
+  startView();
+})();

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#100c19">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>ZukiMix</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="catalog.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="header">
+    <button class="brand" data-action="tab" data-value="discover" aria-label="ZukiMix Discover">
+      <span class="brand-mark" aria-hidden="true"><img src="art/zuki-mark.png" alt=""></span>
+      <span>ZukiMix</span>
+    </button>
+    <div class="header-actions">
+      <button class="icon-button header-search" data-action="tab" data-value="search" aria-label="Search"></button>
+      <button class="icon-button header-settings" data-action="settings" aria-label="Settings"></button>
+    </div>
+  </header>
+  <main id="main" aria-label="Music"></main>
+  <footer class="dock">
+    <div id="mini" hidden></div>
+    <nav id="tabs" aria-label="ZukiMix"></nav>
+  </footer>
+  <dialog id="player" aria-labelledby="now-title"></dialog>
+  <dialog id="menu" aria-labelledby="menu-title"></dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>
