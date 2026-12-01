@@ -7,6 +7,7 @@
   const searchPageSize = 7;
   const artistPageSize = 2;
   const chartSize = 50;
+  const recentReleaseWindow = 90 * 86400000;
   const genreIds = {'Pop':14,'Rock':21,'Hip-hop':18,'Electronic':7,'R&B':15,'Jazz':11,'Country':6,
     'Classical':5,'Latin':12,'Blues':2,'Reggae':24,'Soundtracks':16};
   const validId = value => /^[1-9][0-9]{0,15}$/.test(String(value ?? ''));
@@ -28,6 +29,11 @@
     return url.host === 'music.apple.com' ? url.href : '';
   }
 
+  function releaseArtwork(value) {
+    const address = https(value);
+    return address && new URL(address).hostname.endsWith('.mzstatic.com') ? address : '';
+  }
+
   function artistRecord(id, title, country) {
     return validId(id) && title ? {id:'apple:' + id, title, country} : null;
   }
@@ -44,14 +50,15 @@
     return {id:'apple:' + id, title, artist, artistId, album:trim(row.collectionName),
       genre:trim(genre), duration:Math.floor((Number(row.trackTimeMillis) || 0) / 1000),
       year:yearFrom(row.releaseDate), published, rank, releaseCountry:country, source:'Apple Music',
-      page:releasedPage(row.trackViewUrl || row.url)};
+      page:releasedPage(row.trackViewUrl || row.url), cover:releaseArtwork(row.artworkUrl100)};
   }
 
   function album(row, country) {
     const id = row.collectionId ?? row.id;
     const title = trim(row.collectionName || row.name);
     return validId(id) && title ? {id:'apple:' + id, title, country,
-      year:yearFrom(row.releaseDate), artist:artistRecord(row.artistId, trim(row.artistName), country)} : null;
+      year:yearFrom(row.releaseDate), cover:releaseArtwork(row.artworkUrl100),
+      artist:artistRecord(row.artistId, trim(row.artistName), country)} : null;
   }
 
   const songKey = item => norm(item.title) + '|' + norm(item.artist);
@@ -72,7 +79,8 @@
     return {id:row.id?.attributes?.['im:id'], name:row['im:name']?.label, artistName:row['im:artist']?.label,
       artistUrl:row['im:artist']?.attributes?.href,
       collectionName:row['im:collection']?.['im:name']?.label, releaseDate:row['im:releaseDate']?.label,
-      primaryGenreName:row.category?.attributes?.term, url:row.id?.label};
+      primaryGenreName:row.category?.attributes?.term, url:row.id?.label,
+      artworkUrl100:Array.isArray(row['im:image']) ? row['im:image'].slice(-1)[0]?.label : undefined};
   }
 
   async function storefrontResults(countries, load) {
@@ -107,8 +115,14 @@
         totals.set(key, entry);
       }
     }
-    return [...totals.values()].sort((a,b) => b.points - a.points || a.track.rank - b.track.rank)
-      .slice(0, chartSize).map(({track}, index) => ({...track, rank:index + 1}));
+    const ranked = [...totals.values()].sort((a,b) => b.points - a.points || a.track.rank - b.track.rank);
+    return {items:ranked.slice(0, chartSize).map(({track}, index) => ({...track, rank:index + 1})),
+      newReleases:recentReleases(ranked.map(({track}) => track))};
+  }
+
+  function recentReleases(tracks) {
+    const cutoff = Date.now() - recentReleaseWindow;
+    return tracks.filter(track => track.published >= cutoff).sort((a,b) => b.published - a.published).slice(0, 8);
   }
 
   function searchScore(track, query) {
@@ -165,7 +179,9 @@
   }
 
   function artistOf(track) {
-    return track?.source === 'Apple Music' ? artistRecord(track.artistId, track.artist, track.releaseCountry) : null;
+    if (track?.source !== 'Apple Music') return null;
+    const artist = artistRecord(track.artistId, track.artist, track.releaseCountry);
+    return artist && {...artist, cover:track.cover};
   }
 
   async function collection(entry, kind, artistPage, page, signal) {
@@ -241,5 +257,5 @@
     return found;
   }
 
-  window.ZukiReleases = {chart, search, mergeArtists, artistOf, collection, findAudio, withAudio, genreMatch, searchScore};
+  window.ZukiReleases = {chart, recentReleases, search, mergeArtists, artistOf, collection, findAudio, withAudio, genreMatch, searchScore};
 })();

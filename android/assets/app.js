@@ -5,6 +5,7 @@
   const releases = window.ZukiReleases;
   const $ = id => document.getElementById(id);
   const limit = 24;
+  const homeSectionSize = 8;
   const icons = {
     home:'<path d="m3 11 9-7 9 7v8a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     search:'<circle cx="10.6" cy="10.6" r="6.5"/><path d="m16 16 4 4"/>',
@@ -64,6 +65,7 @@
     try { localStorage.setItem('zukimix-' + key, JSON.stringify(value)); } catch (_) {}
   }
   let liked = load('liked', []);
+  let favoriteArtists = load('favorite-artists', []);
   let recent = load('recent', []);
   let playlists = load('playlists', []);
   const cache = load('audio-catalog', {});
@@ -169,7 +171,7 @@
     const main = $('browse');
     if (state.tab === 'discover') {
       main.innerHTML = '<div class="page-head"><h1>Discover</h1></div>' +
-        genres(state.genre) + '<div id="music-list"></div>';
+        genres(state.genre) + '<div id="collections"></div><div id="music-list"></div>';
     } else if (state.tab === 'search') {
       main.innerHTML = '<div class="page-head"><h1>Search</h1></div>' + searchBox(state.query, 'Songs, artists, or albums') +
         genres(state.searchGenre) + '<div class="filters">' + eraSelect(state.searchEra) + '</div><div id="collections"></div><div id="music-list"></div>';
@@ -260,7 +262,7 @@
   }
 
   function activeRows() {
-    document.querySelectorAll('.track[data-track]').forEach(row => {
+    document.querySelectorAll('.track[data-track], .track-card[data-track]').forEach(row => {
       const track = items.get(row.dataset.track);
       row.classList.toggle('current', Boolean(track && media.track?.id && media.track.id === nativeTrack(track)?.id));
     });
@@ -277,7 +279,8 @@
     const filter = options();
     const key = JSON.stringify(filter);
     const saved = cache[key];
-    view = {key, filter, items:saved?.items || [], more:Boolean(saved?.more), saved:Boolean(saved), page:0, show:limit, failures:0, busy:false};
+    view = {key, filter, items:saved?.items || [], newReleases:saved?.newReleases,
+      more:Boolean(saved?.more), saved:Boolean(saved), page:0, show:limit, failures:0, busy:false};
     if (filter.tab === 'search' && !filter.q && !filter.genre.radio && !filter.era) {
       renderList();
       return;
@@ -302,7 +305,7 @@
     const feeds = [];
     if (tab === 'radio') feeds.push(catalog.stations(q, genre, era, page, signal));
     if (!append && (tab === 'discover' || tab === 'search' && !q && !era)) {
-      feeds.push(releases.chart(signal, genre).then(items => ({items, more:false})));
+      feeds.push(releases.chart(signal, genre).then(feed => ({...feed, more:false})));
     }
     if (tab === 'search' && q && (!append || current.releaseMore)) {
       feeds.push(releases.search(q, page, signal).then(feed => {
@@ -337,11 +340,12 @@
         (releasedTrack(track) || catalog.editionTerms.test(q) || !catalog.alternateRecording(track)));
       const combined = (append ? saved : []).concat(rows, !append && failures ? saved : []);
       current.items = tab === 'search' ? searchOrder(combined, q) : catalog.merge(combined);
+      if (tab === 'discover') current.newReleases = success[0].newReleases;
       current.page = page;
       current.more = page < 20 && success.some(feed => feed.more);
       current.saved = Boolean(current.saved && failures);
       if (!append && current.items.length) {
-        cache[current.key] = {items:current.items.slice(0, 80), more:current.more, time:Date.now()};
+        cache[current.key] = {items:current.items.slice(0, 80), newReleases:current.newReleases, more:current.more, time:Date.now()};
         Object.keys(cache).sort((a, b) => cache[b].time - cache[a].time).slice(20).forEach(key => { delete cache[key]; });
         save('audio-catalog', cache);
       }
@@ -364,9 +368,16 @@
   function collectionSection(title, rows, kind, extra = '') {
     const cards = rows.map(entry => {
       const isArtist = kind === 'artist';
-      (isArtist ? artists : albums).set(entry.id, entry);
-      const description = isArtist ? (entry.handle ? '@' + entry.handle : '') : [entry.artist?.title, entry.year].filter(Boolean).join(' · ');
-      return '<li><button type="button" class="collection-card ' + kind + '-card" data-action="open-' + kind + '" data-value="' +
+      const isTrack = kind === 'track';
+      (isTrack ? items : isArtist ? artists : albums).set(entry.id, entry);
+      let description;
+      if (isTrack) description = catalog.artistLabel(entry);
+      else if (isArtist) description = entry.handle ? '@' + entry.handle : '';
+      else description = [entry.artist?.title, entry.year].filter(Boolean).join(' · ');
+      const current = isTrack && media.track?.id && media.track.id === nativeTrack(entry)?.id;
+      const trackAttributes = isTrack ? ' data-track="' + esc(entry.id) + '"' : '';
+      return '<li><button type="button" class="collection-card ' + kind + '-card' + (current ? ' current' : '') + '"' + trackAttributes +
+        ' data-action="' + (isTrack ? 'track' : 'open-' + kind) + '" data-value="' +
         esc(entry.id) + '">' + artwork(entry, false, isArtist ? 'artist' : 'music') +
         '<span class="track-copy"><strong>' + esc(entry.title) + '</strong>' +
         (description ? '<small>' + esc(description) + '</small>' : '') + '</span></button></li>';
@@ -375,11 +386,30 @@
       (cards ? '<ul class="collection-rail">' + cards + '</ul>' : '') + extra + '</section>';
   }
 
+  function discoverSections() {
+    const rows = view?.items || [];
+    const popular = new Map();
+    for (const track of rows) {
+      const artist = artistOf(track);
+      if (artist && !popular.has(artist.id)) popular.set(artist.id, artist);
+      if (popular.size === homeSectionSize) break;
+    }
+    const favorites = collectionSection('Favorite artists', favoriteArtists, 'artist',
+      favoriteArtists.length ? '' : '<p class="state">Use Favorite on an artist’s page to save them here.</p>');
+    if (!rows.length) return favorites;
+    const recent = view?.newReleases || releases.recentReleases(rows);
+    return (popular.size ? collectionSection('Popular artists', [...popular.values()], 'artist') : '') + favorites +
+      collectionSection('Latest hits', rows.slice(0, homeSectionSize), 'track') +
+      collectionSection('New releases', recent, 'track', recent.length ? '' : '<p class="state">No recent releases in this chart.</p>');
+  }
+
   function renderCollections() {
     const root = $('collections');
     if (!root) return;
     let content = '';
-    if (view?.filter.q) {
+    if (state.tab === 'discover') {
+      content = discoverSections();
+    } else if (view?.filter.q) {
       const artists = view.releaseArtists || [];
       const names = new Set(artists.map(artist => catalog.norm(artist.title)));
       const matches = [...artists, ...(view.audiusArtists || []).filter(artist => !names.has(catalog.norm(artist.title)))];
@@ -389,7 +419,10 @@
     if (root.innerHTML === content) return;
     const scrolls = new Map([...root.querySelectorAll('section')].map(section => [section.getAttribute('aria-label'), section.querySelector('ul')?.scrollLeft || 0]));
     root.innerHTML = content;
-    root.querySelectorAll('section').forEach(section => { section.querySelector('ul').scrollLeft = scrolls.get(section.getAttribute('aria-label')) || 0; });
+    root.querySelectorAll('section').forEach(section => {
+      const list = section.querySelector('ul');
+      if (list) list.scrollLeft = scrolls.get(section.getAttribute('aria-label')) || 0;
+    });
   }
 
   async function loadCollections(current) {
@@ -460,7 +493,9 @@
         '<p>' + (artist ? 'Artist' : 'Album') + (entry.year ? ' · ' + entry.year : '') + '</p>' +
         '<h1 id="detail-title" tabindex="-1">' + esc(entry.title) + '</h1>' +
         (entry.artist ? action(entry.artist.title, 'open-artist', entry.artist.id, 'text-button artist-link') :
-          entry.handle ? '<p>@' + esc(entry.handle) + ' · Audius profile</p>' : '') + '</div></div>' +
+          entry.handle ? '<p>@' + esc(entry.handle) + ' · Audius profile</p>' : '') +
+        (artist ? '<button type="button" class="button artist-favorite" data-action="favorite-artist" aria-pressed="' +
+          favoriteArtists.some(item => item.id === entry.id) + '">' + icon('heart') + 'Favorite</button>' : '') + '</div></div>' +
         (artist ? '<div id="detail-albums"></div>' : '') + '<div id="detail-tracks"></div>';
       if (artist) renderDetailPage(page, 'albums');
       renderDetailPage(page, 'tracks');
@@ -527,6 +562,17 @@
 
   function playableRows() {
     return currentDetail()?.tracks.items || localRows();
+  }
+
+  function toggleArtistFavorite(button) {
+    const page = currentDetail();
+    if (page?.kind !== 'artist') return;
+    const artist = page.entry;
+    const alreadySaved = favoriteArtists.some(item => item.id === artist.id);
+    favoriteArtists = alreadySaved ? favoriteArtists.filter(item => item.id !== artist.id) : [artist, ...favoriteArtists];
+    save('favorite-artists', favoriteArtists);
+    button.setAttribute('aria-pressed', String(!alreadySaved));
+    renderCollections();
   }
 
   async function playRelease(track) {
@@ -868,6 +914,7 @@
       case 'shuffle': playAll(true); break;
       case 'track': play(track); break;
       case 'open-artist': openDetail('artist', artists.get(value)); break;
+      case 'favorite-artist': toggleArtistFavorite(button); break;
       case 'open-album': openDetail('album', albums.get(value)); break;
       case 'detail-back': backDetail(); break;
       case 'detail-more': if (currentDetail()?.[value]) loadDetail(currentDetail(), value); break;

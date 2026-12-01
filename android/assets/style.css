@@ -78,6 +78,7 @@ h1 { font-weight: 790; font-size: clamp(32px, 7.6vw, 46px); letter-spacing: -.06
 .collection-card strong { font-size: .82rem; }
 .collection-card small { font-size: .7rem; }
 .collection-card:active { background: var(--elevated); }
+.track-card.current { border-color: #7953a6; }
 .detail-back { margin: 0 0 10px -7px; }
 .detail-head { display: flex; align-items: center; gap: 15px; margin: 0 0 16px; padding: 14px;
   border-radius: 16px; border: 1px solid var(--stroke); background: linear-gradient(135deg, #35234d, var(--panel) 70%); }
@@ -88,6 +89,10 @@ h1 { font-weight: 790; font-size: clamp(32px, 7.6vw, 46px); letter-spacing: -.06
 .detail-head h1 { margin: 4px 0; font-size: clamp(24px, 6vw, 38px); overflow-wrap: anywhere; }
 .detail-head p { color: var(--muted); font-size: .81rem; overflow-wrap: anywhere; }
 .detail-head .artist-link { padding: 0 6px; margin-left: -6px; white-space: normal; text-align: left; }
+.artist-favorite { margin-top: 8px; }
+.artist-favorite svg { width: 17px; height: 17px; }
+.artist-favorite[aria-pressed="true"] { color: var(--violet); border-color: #7953a6; }
+.artist-favorite[aria-pressed="true"] svg { fill: currentColor; }
 .state { color: var(--muted); font-size: .88rem; margin: 6px 0 12px; line-height: 1.45; }
 .tracks { list-style: none; padding: 0; margin: 0; }
 .track { display: flex; align-items: center; min-height: 62px; border-bottom: 1px solid #272033; }
