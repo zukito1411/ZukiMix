@@ -20,6 +20,7 @@ asset="ZukiMix-$version.apk"
 apk="build/$asset"
 initial_branch='ci/signing-bootstrap'
 initial_apk='ZukiMix-1.0.0.apk'
+initial_blob='f4dfae682eac650d296a2a4a28ae9a9d86cd8eed'
 initial_digest='1350413e8a8ad7ff8684c022cc518690e15c7a9db1b55e9e2c0025ba3acc691b'
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
@@ -28,7 +29,9 @@ fail() { echo "::error::$*" >&2; exit 1; }
 
 releases="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
 vault="$(jq -c --arg tag "$vault_tag" '.[][] | select(.tag_name == $tag)' <<< "$releases")"
-if [[ "$GITHUB_RUN_NUMBER" == 1 && -z "$vault${ANDROID_KEYSTORE_BASE64:-}" ]]; then
+if [[ -z "$vault${ANDROID_KEYSTORE_BASE64:-}" ]] && jq -e --arg commit "Commit: $GITHUB_SHA" '
+    all(.[][]; .draft or (.tag_name == "android-v1.0.0" and ((.body // "") | split("\n") | index($commit) != null)))
+' <<< "$releases" >/dev/null; then
     # The first GitHub release can use the APK signed before the repository was initialized.
     version='1.0.0'
     tag="android-v$version"
@@ -39,8 +42,9 @@ if [[ "$GITHUB_RUN_NUMBER" == 1 && -z "$vault${ANDROID_KEYSTORE_BASE64:-}" ]]; t
     ' <<< "$releases" >/dev/null; then
         gh release download "$tag" --pattern "$asset" --dir build --clobber
     else
-        gh api --method GET "repos/$GITHUB_REPOSITORY/contents/$initial_apk" -f ref="$initial_branch" \
-            -H 'Accept: application/vnd.github.raw+json' > "$apk"
+        gh api --method GET "repos/$GITHUB_REPOSITORY/contents/$initial_apk" -f ref="$initial_branch" |
+            jq -er --arg sha "$initial_blob" 'select(.sha == $sha and .encoding == "base64") | .content' |
+            base64 --decode > "$apk"
     fi
     printf '%s  %s\n' "$initial_digest" "$apk" | sha256sum --check
 else
