@@ -44,12 +44,6 @@ h1 { font-weight: 790; font-size: clamp(32px, 7.6vw, 46px); letter-spacing: -.06
 .segments { display: flex; gap: 4px; background: var(--panel); border: 1px solid var(--stroke); padding: 4px; border-radius: 13px; margin-bottom: 14px; }
 .segments button { flex: 1; border-radius: 9px; min-height: 40px; font-size: .85rem; font-weight: 690; color: var(--muted); padding: 0 7px; }
 .segments [aria-pressed="true"] { background: #392456; color: #fff7ff; box-shadow: inset 0 0 0 1px #594079; }
-.hero { min-height: 174px; border-radius: 18px; border: 1px solid #442659; overflow: hidden;
-  background: linear-gradient(90deg, #150b23 0%, rgba(21,11,35,.86) 23%, rgba(21,11,35,.05) 75%), #21122d url(art/vinyl.webp) 66% center/cover;
-  display: flex; align-items: center; margin-bottom: 16px; }
-.hero-inner { padding: 18px 20px; }
-.hero p { color: #e0bdff; font-weight: 760; font-size: .68rem; letter-spacing: .135em; }
-.hero h2 { font-size: clamp(27px, 7vw, 43px); line-height: .99; margin: 8px 0 14px; font-weight: 820; letter-spacing: -.055em; }
 .button { min-height: 44px; border-radius: 12px; padding: 0 13px; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   border: 1px solid var(--stroke); background: var(--panel); font-size: .85rem; font-weight: 700; }
 .button:active { background: var(--elevated); }
@@ -205,12 +199,9 @@ dialog::backdrop { background: #08050cba; }
 }
 @media (min-width: 700px) {
   .segments { max-width: 460px; }
-  .hero { min-height: 225px; }
-  .hero-inner { padding-left: 28px; }
   .tracks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
 }
 @media (max-width: 360px) {
   .length { display: none; }
-  .hero h2 { font-size: 27px; }
   .track .icon-button { flex-basis: 39px; }
 }

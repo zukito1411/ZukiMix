@@ -6,8 +6,9 @@ ZukiMix is a free music discovery and listening app for Android. The mini player
 
 ## Find music
 
-- **Playable** opens by default and searches public audio from Audius, Free Music Archive, Netlabels, and Musopen. Search with **All genres** includes MP3 tracks from artist-authorized concerts in the Live Music Archive. Search with **All genres** and **All decades** also queries Wikimedia Commons for openly licensed and public-domain music. The **Archives** view browses the open collections by genre. Audius results label uploaders when performer credits are unavailable. Archive and Commons recordings include their license or streaming terms in **Source details**.
-- **Release catalog** shows regional charts, credited artists, and albums. Tap a listing to check for full audio from a playable source. Matching checks the song and performer and compares runtime when available. Covers, karaoke, and remixes are filtered by default.
+- **Discover** shows one regional top songs chart and starts with the Philippines. Choose a country or genre to see its chart.
+- **Search** puts official releases first in a single list. Tap an artist to see their albums and songs. When ZukiMix finds the same recording in a supported audio source, it plays the full track in the app.
+- Search also includes public audio from Audius, Free Music Archive, Netlabels, and Musopen. **All genres** includes artist-authorized concerts from the Live Music Archive. **All genres** and **All decades** together also include Wikimedia Commons. Archive and Commons recordings show their license or streaming terms in **Source details**.
 - **Radio** plays public live stations from Radio Browser, including Top 40, with HTTPS audio streams and supported HLS playlists. Availability varies by location and broadcaster.
 
 On-demand availability depends on the provider and region. Streaming needs internet access. Cached listings stay visible during temporary catalog outages.
@@ -18,7 +19,7 @@ From **Library → Playlists**, choose **New playlist** to create and name a lis
 
 Open **Settings → Equalizer** to apply Flat, Pop, Rock, Hip-hop, Jazz, Classical, or Bass boost to the current audio session. The app saves the selected preset. Equalizer availability depends on the device and audio output.
 
-ZukiMix’s Android player handles all music and radio streams and keeps playing with the screen off. It exposes lock-screen, headset, and notification controls. Use **Settings → Add player widget** or choose **ZukiMix player** in your launcher’s widget picker. The widget shows the current song and controls playback. A call or a change in audio focus can pause playback.
+ZukiMix’s Android player keeps supported in-app music and radio streams playing with the screen off. It exposes lock-screen, headset, and notification controls. Use **Settings → Add player widget** or choose **ZukiMix player** in your launcher’s widget picker. The widget shows the current song and controls playback. A call or a change in audio focus can pause playback.
 
 ## Build
 

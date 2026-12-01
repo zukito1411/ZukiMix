@@ -33,13 +33,16 @@ final class CatalogGateway {
             switch (request.getPath()) {
                 case "/api/release-chart": {
                     String country = storefront(request).toLowerCase(Locale.ROOT);
-                    boolean albums = "albums".equals(param(request, "kind", 10));
                     String genre = param(request, "genre", 6);
-                    if (!albums && genre.matches("[1-9][0-9]{0,4}")) {
-                        return response(read(APPLE_STORE + "/" + country + "/rss/topsongs/limit=50/genre=" + genre + "/json", "itunes"));
+                    String top = APPLE_STORE + "/" + country + "/rss/topsongs/limit=50";
+                    if (genre.matches("[1-9][0-9]{0,4}")) {
+                        return response(read(top + "/genre=" + genre + "/json", "itunes"));
                     }
-                    String type = albums ? "25/albums" : "50/songs";
-                    return response(read(APPLE_CHARTS + "/api/v2/" + country + "/music/most-played/" + type + ".json"));
+                    try {
+                        return response(read(APPLE_CHARTS + "/api/v2/" + country + "/music/most-played/50/songs.json"));
+                    } catch (IOException ignored) {
+                        return response(read(top + "/json", "itunes"));
+                    }
                 }
                 case "/api/release-search": {
                     String query = param(request, "q", 120);
@@ -73,13 +76,6 @@ final class CatalogGateway {
                     Uri.Builder route = audiusRoute("/users/" + id + (albums ? "/albums" : "/tracks"), count)
                             .appendQueryParameter("offset", Integer.toString(offset(request, count, 99)));
                     if (!albums) route.appendQueryParameter("sort_method", "release_date").appendQueryParameter("sort_direction", "desc");
-                    return audius(route);
-                }
-                case "/api/audius-albums": {
-                    boolean latest = "latest".equals(param(request, "view", 10));
-                    Uri.Builder route = audiusRoute(latest ? "/playlists/new-releases" : "/playlists/trending", 12)
-                            .appendQueryParameter("type", "album");
-                    if (!latest) route.appendQueryParameter("time", chartRange(request)).appendQueryParameter("omit_tracks", "true");
                     return audius(route);
                 }
                 case "/api/audius-album": {

@@ -125,11 +125,6 @@
     return matches.sort((a,b) => artistMatches(b, query) - artistMatches(a, query));
   }
 
-  async function featuredAlbums(view, range, signal) {
-    const rows = await audiusRows('/api/audius-albums', {view, range}, signal);
-    return rows.map(normalizeRelease).filter(Boolean);
-  }
-
   async function artistMusic(id, section, page, signal) {
     const rows = await audiusRows('/api/artist', {id, section, page}, signal);
     const albums = section === 'albums';
@@ -304,6 +299,6 @@
   }
 
   window.MixCatalog = {genres, radioGenres, decades, norm, https, trim, json, yearFrom, inEra, genreMatch, score, merge, audius, archive, stations, artistLabel,
-    artists, artistOf, featuredAlbums, artistMusic, releaseTracks, editionTerms, alternateTitle, alternateRecording, commons,
+    artists, artistOf, artistMusic, releaseTracks, editionTerms, alternateTitle, alternateRecording, commons,
     classics: () => json('/classics.json')};
 })();

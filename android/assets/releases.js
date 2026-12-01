@@ -20,7 +20,9 @@
 
   function releasedPage(value) {
     const address = https(value);
-    return address && new URL(address).hostname === 'music.apple.com' ? address : '';
+    if (!address) return '';
+    const url = new URL(address);
+    return url.host === 'music.apple.com' ? url.href : '';
   }
 
   function artistRecord(id, title, country) {
@@ -34,7 +36,9 @@
     const published = Date.parse(row.releaseDate) || 0;
     if (!validId(id) || !title || !artist || published > Date.now()) return null;
     const genre = row.primaryGenreName || row.genres?.find(item => item.name !== 'Music')?.name;
-    return {id:'apple:' + id, title, artist, artistId:row.artistId, album:trim(row.collectionName),
+    const artistPage = releasedPage(row.artistViewUrl || row.artistUrl);
+    const artistId = row.artistId || (artistPage ? new URL(artistPage).pathname.split('/').pop() : '');
+    return {id:'apple:' + id, title, artist, artistId, album:trim(row.collectionName),
       genre:trim(genre), duration:Math.floor((Number(row.trackTimeMillis) || 0) / 1000),
       year:yearFrom(row.releaseDate), published, rank, releaseCountry:country, source:'Apple Music',
       page:releasedPage(row.trackViewUrl || row.url)};
@@ -57,28 +61,27 @@
   }
 
   function genreChartSong(row) {
-    const artistUrl = releasedPage(row['im:artist']?.attributes?.href);
     return {id:row.id?.attributes?.['im:id'], name:row['im:name']?.label, artistName:row['im:artist']?.label,
-      artistId:artistUrl ? new URL(artistUrl).pathname.split('/').pop() : '', artistUrl,
+      artistUrl:row['im:artist']?.attributes?.href,
       collectionName:row['im:collection']?.['im:name']?.label, releaseDate:row['im:releaseDate']?.label,
       primaryGenreName:row.category?.attributes?.term, url:row.id?.label};
   }
 
-  async function chart(country, kind, signal, genre) {
+  async function chart(country, signal, genre) {
     const genreId = genreIds[genre?.name];
-    const response = await json('/api/release-chart', {country, kind, genre:genreId}, signal);
-    const rows = genreId && Array.isArray(response.feed?.entry) ? response.feed.entry.map(genreChartSong) : response.feed?.results;
+    const response = await json('/api/release-chart', {country, genre:genreId}, signal);
+    const rows = Array.isArray(response.feed?.entry) ? response.feed.entry.map(genreChartSong) : response.feed?.results;
     if (!Array.isArray(rows)) throw Error('The release chart returned no data.');
-    return kind === 'albums' ? rows.map(row => album(row, country)).filter(Boolean).filter(item => !alternateTitle(item.title)) :
-      uniqueSongs(rows.map((row,index) => song(row, country, index + 1)).filter(Boolean)
-        .filter(item => !alternateRecording(item)).map(item => ({...item, chartGenre:genreId})));
+    return uniqueSongs(rows.map((row,index) => song(row, country, index + 1)).filter(Boolean)
+      .filter(item => !alternateRecording(item)).map(item => ({...item, chartGenre:genreId})));
   }
 
   function searchScore(track, query) {
     const direct = score({title:track.title, artist:track.artist}, query);
-    if (direct) return direct;
     const album = norm(track.album);
-    return album && (album === norm(query) || score({title:album, artist:track.artist}, query) === 108) ? 60 : 0;
+    if (album && album === norm(query)) return Math.max(direct + 20, 125);
+    if (direct) return direct;
+    return album && score({title:album, artist:track.artist}, query) === 108 ? 60 : 0;
   }
 
   async function store(path, parameters, signal) {
@@ -125,6 +128,30 @@
       Boolean(audio.licenseUrl) && credit === performer;
   }
 
+  function preferredRecording(release, candidates) {
+    const album = norm(release.album);
+    return candidates.find(item => album && norm(item.album) === album) || candidates[0];
+  }
+
+  function withAudio(official, audio) {
+    const key = (title, artist) => norm(title) + '|' + norm(artist);
+    const byCredit = new Map();
+    for (const track of audio) {
+      const recording = key(track.title, track.artist || (track.verifiedUploader ? track.uploader : ''));
+      if (!byCredit.has(recording)) byCredit.set(recording, []);
+      byCredit.get(recording).push(track);
+    }
+    const duplicates = new Set();
+    const merged = official.map(release => {
+      const credit = key(release.title, release.artist);
+      const matches = (byCredit.get(credit) || []).filter(track => sameRecording(release, track));
+      for (const track of matches) duplicates.add(track.id);
+      const match = preferredRecording(release, matches);
+      return match ? {...release, audio:{...match, artist:release.artist}} : release;
+    });
+    return merged.concat(catalog.merge(audio.filter(track => !duplicates.has(track.id))));
+  }
+
   async function findAudio(track, signal) {
     if (audioMatches.has(track.id)) return audioMatches.get(track.id);
     const checked = await Promise.allSettled([
@@ -134,23 +161,12 @@
     const feeds = checked.filter(item => item.status === 'fulfilled');
     if (signal.aborted || !feeds.length) throw Error('Couldn’t check the audio catalogs.');
     const candidates = feeds.flatMap(feed => feed.value.items).filter(item => sameRecording(track, item));
-    const audio = candidates.find(item => track.album && norm(item.album) === norm(track.album)) || candidates[0];
+    const audio = preferredRecording(track, candidates);
     if (!audio) return null;
     const found = {...audio, artist:track.artist};
     audioMatches.set(track.id, found);
     return found;
   }
 
-  async function matchSearch(query, country, genre, era, items, signal) {
-    const key = norm(query);
-    const recordings = await search(query, country, signal);
-    const eligible = recordings.filter(item => genreMatch(item, genre) && catalog.inEra(item, era));
-    const named = eligible.find(item => key === norm(item.title + ' ' + item.artist) || key === norm(item.artist + ' ' + item.title));
-    const release = named || (!items.length && eligible.find(item => key === norm(item.title)));
-    if (!release) return null;
-    const local = items.find(item => sameRecording(release, item));
-    return local ? {...local, artist:release.artist} : findAudio(release, signal);
-  }
-
-  window.ZukiReleases = {storefronts, chart, search, artists, artistOf, collection, findAudio, matchSearch, genreMatch, searchScore};
+  window.ZukiReleases = {storefronts, chart, search, artists, artistOf, collection, findAudio, withAudio, genreMatch, searchScore};
 })();
