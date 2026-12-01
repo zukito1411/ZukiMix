@@ -161,14 +161,6 @@ public final class MainActivity extends Activity {
 
     private void handle(String action, JSONObject payload) {
         switch (action) {
-            case "music-video":
-                String video = payload.optString("id");
-                String chart = payload.optString("chart");
-                if (!MusicVideoActivity.videoId(video) && !"PH".equals(chart) && !"global".equals(chart)) return;
-                if (service != null && service.isStartingOrPlaying()) service.command("pause", payload);
-                startActivity(new Intent(this, MusicVideoActivity.class).putExtra("id", video).putExtra("chart", chart)
-                        .putExtra("title", Track.text(payload, "title", 190)));
-                return;
             case "queue":
                 if (startPlayback(new Intent(this, PlaybackService.class).setAction(PlaybackService.OPEN)
                         .putExtra("queue", payload.toString()))) requestNotifications(false);

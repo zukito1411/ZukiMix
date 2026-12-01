@@ -20,6 +20,15 @@
   const inEra = (item, era) => !era || item.year >= Number(era) && item.year < Number(era) + 10;
   const genreMatch = (item, genre) => !genre?.radio || [genre.name, genre.audius, genre.radio].some(term =>
     term && (' ' + norm(item.genre) + ' ').includes(' ' + norm(term) + ' '));
+  const editionTerms = /\b(?:remix(?:ed)?|karaoke|cover(?: version)?|tribute(?: version)?|bootleg|sped up|slowed(?: down)?|nightcore|reverb|8d audio|instrumental version|live at|live from|live version|live recording|demo version|acoustic version|radio edit)\b/i;
+
+  function alternateTitle(title) {
+    return title.split(/[([–—]|\s[-/]\s/).slice(1).some(part => editionTerms.test(part) || /^live[)\]]?$/i.test(part.trim())) ||
+      /\b(?:remix|karaoke|cover version|bootleg|tribute version|sped up|slowed(?: down)?|nightcore|reverb|8d audio|instrumental version)$/.test(norm(title));
+  }
+
+  const alternateRecording = track => track.alternate || alternateTitle(track.title) ||
+    /\b(?:karaoke|tribute to|as made famous by|in the style of|lullaby renditions|vsq performs|cover versions)\b/.test(norm(track.album + ' ' + track.artist));
 
   function https(value) {
     try {
@@ -78,6 +87,8 @@
     const permalink = typeof track.permalink === 'string' && /^\/[\w.%~-]+\/[\w.%~-]+$/.test(track.permalink) ?
       'https://audius.co' + track.permalink : '';
     return {id:'audius:' + track.id, title, artist, uploader, artistId:creator?.id, artistHandle:creator?.handle, artistCover:creator?.cover,
+      verifiedUploader:track.user?.is_verified === true,
+      alternate:Boolean(track.cover_original_artist || track.cover_original_song_title || track.remix_of?.tracks?.length || track.stem_of?.parent_track_id),
       album:trim(track.album_backlink?.playlist_name), genre:trim(track.genre, 100), duration:Math.floor(duration),
       year:yearFrom(track.release_date || track.created_at), published, cover:https(track.artwork?.['480x480'] || track.artwork?.['150x150']),
       source:'Audius', page:permalink, popularity:Number(track.play_count) || 0};
@@ -134,29 +145,52 @@
     const url = https(typeof value === 'string' ? value.replace(/^http:\/\//, 'https://') : '');
     if (!url) return null;
     const address = new URL(url);
-    const license = /^\/licenses\/(by(?:-sa)?)\/(\d\.\d)(?:\/[a-z-]+)?\/?$/.exec(address.pathname);
-    if (address.hostname !== 'creativecommons.org' || !license) return null;
-    return {license:'CC ' + license[1].toUpperCase() + ' ' + license[2], licenseUrl:url};
+    if (address.hostname !== 'creativecommons.org') return null;
+    const license = /^\/licenses\/(by(?:-nc)?(?:-sa|-nd)?)\/(\d\.\d)(?:\/[a-z-]+)?\/?$/.exec(address.pathname);
+    if (license) return {license:'CC ' + license[1].toUpperCase() + ' ' + license[2], licenseUrl:url};
+    if (/^\/publicdomain\/zero\/1\.0\/?$/.test(address.pathname)) return {license:'CC0 1.0',licenseUrl:url};
+    if (/^\/publicdomain\/mark\/1\.0\/?$/.test(address.pathname)) return {license:'Public Domain Mark',licenseUrl:url};
+    return null;
+  }
+
+  function audioFiles(files) {
+    const formats = ['mp3','m4a','ogg','flac','wav'];
+    const chosen = new Map();
+    for (const file of files) {
+      const name = file?.name;
+      if (typeof name !== 'string' || name.split('/').some(part => !part || part === '.' || part === '..') || file.private) continue;
+      const format = formats.indexOf(name.toLowerCase().match(/\.([a-z\d]+)$/)?.[1]);
+      if (format === -1) continue;
+      const key = file.original || name;
+      const current = chosen.get(key);
+      if (!current || format < current.format || (format === current.format && !file.original)) chosen.set(key,{file,format});
+    }
+    return [...chosen.values()].map(({file}) => file);
+  }
+
+  function secondsFrom(value) {
+    return String(value || '').split(':').reduce((seconds, part) => seconds * 60 + (Number(part) || 0), 0);
   }
 
   function normalizeAlbum(data) {
     const metadata = data.metadata || {};
     const id = metadata.identifier;
-    const rights = openLicense(metadata.licenseurl);
-    if (!rights || !/^[a-z0-9_-][a-z0-9_.-]{0,179}$/i.test(id || '') || data.is_dark || metadata.access_restricted_item === 'true') return [];
+    const rights = (Array.isArray(metadata.licenseurl) ? metadata.licenseurl : [metadata.licenseurl]).map(openLicense).find(Boolean);
+    const collections = Array.isArray(metadata.collection) ? metadata.collection : [metadata.collection];
+    const source = collections.includes('freemusicarchive') ? 'Free Music Archive' :
+      collections.includes('netlabels') ? 'Netlabels' : collections.includes('musopen') ? 'Musopen' : '';
+    if (!source || !rights || !/^[a-z0-9_-][a-z0-9_.-]{0,179}$/i.test(id || '') || data.is_dark ||
+        [true,'true'].includes(metadata.access_restricted_item)) return [];
     const creator = trim(Array.isArray(metadata.creator) ? metadata.creator[0] : metadata.creator);
-    return list(data.files).filter(file => {
-      const name = file && file.name;
-      return typeof name === 'string' && name.toLowerCase().endsWith('.mp3') && !name.split('/').includes('..') &&
-        !file.private && !file.original?.toLowerCase().endsWith('.mp3');
-    }).map(file => ({
-      id:'fma:' + id.slice(0, 102) + ':' + (file.sha1 || file.md5 || file.name).slice(0, 40),
-      title:trim(file.title || file.name.replace(/\.mp3$/i, '').replace(/_/g, ' ')),
-      artist:trim(file.creator || file.artist) || creator || 'Unknown artist',
+    return audioFiles(list(data.files)).map(file => ({
+      id:(source === 'Free Music Archive' ? 'fma:' + id.slice(0, 102) : 'archive:' + id.slice(0, 100)) + ':' +
+        (file.sha1 || file.md5 || file.name).slice(0, 40),
+      title:trim(file.title || file.name.split('/').pop().replace(/\.[^.]+$/, '').replace(/_/g, ' ')),
+      artist:trim(file.artist || file.creator) || (source === 'Musopen' ? 'Musopen collection' : creator) || 'Artist credit unavailable',
       genre:trim(file.genre || list(metadata.subject).join(' / ') || metadata.subject, 110),
-      album:trim(file.album || metadata.title), duration:Number(file.length) || 0, year:yearFrom(file.year || metadata.date),
+      album:trim(file.album || metadata.title), duration:secondsFrom(file.length), year:yearFrom(file.year || metadata.date),
       cover:'https://archive.org/services/img/' + encodeURIComponent(id),
-      source:'Free Music Archive', page:'https://archive.org/details/' + encodeURIComponent(id),
+      source, page:'https://archive.org/details/' + encodeURIComponent(id),
       stream:'https://archive.org/download/' + id + '/' + file.name.split('/').map(encodeURIComponent).join('/'), ...rights
     })).filter(track => track.title);
   }
@@ -177,11 +211,11 @@
     const rows = await json('/api/stations', {q:query, tag, page}, signal);
     if (!Array.isArray(rows)) throw Error('The radio directory returned an invalid catalog.');
     const items = rows.filter(row => row && /^[a-f0-9-]{36}$/.test(row.stationuuid || '') && row.lastcheckok &&
-      !row.hls && /^(?:mp3|aac|aac\+|ogg|opus)$/i.test(row.codec || '')).map(row => ({
+      /^(?:mp3|aac|aac\+|ogg|opus)$/i.test(row.codec || '')).map(row => ({
       id:'radio:' + row.stationuuid, title:trim(row.name), artist:trim(row.country || row.countrycode) || 'Internet radio',
       genre:trim(row.tags, 100), duration:0, year:0, live:true, cover:https(row.favicon), source:'Radio Browser',
       page:https(row.homepage), stream:https(row.url_resolved)
-    })).filter(row => row.title && row.stream && !/\.(?:m3u8?|pls|xspf)(?:$|\?)/i.test(row.stream) &&
+    })).filter(row => row.title && row.stream && !/\.(?:m3u|pls|xspf)(?:$|[?#])/i.test(row.stream) &&
       (!era || !genre?.radio || genreMatch(row, genre)));
     return {items, more:rows.length >= 40};
   }
@@ -217,6 +251,6 @@
   }
 
   window.MixCatalog = {genres, radioGenres, decades, norm, https, trim, json, yearFrom, inEra, genreMatch, score, merge, audius, archive, stations, artistLabel,
-    artists, artistOf, featuredAlbums, artistMusic, releaseTracks,
+    artists, artistOf, featuredAlbums, artistMusic, releaseTracks, editionTerms, alternateTitle, alternateRecording,
     classics: () => json('/classics.json')};
 })();

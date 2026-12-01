@@ -43,8 +43,11 @@ final class Track {
                 }
                 break;
             case "Free Music Archive":
-                if (!id.startsWith("fma:") || !stream.startsWith("https://archive.org/download/")
-                        || !Uri.parse(stream).getPath().toLowerCase(Locale.ROOT).endsWith(".mp3")) return null;
+            case "Netlabels":
+            case "Musopen":
+                if ((!id.startsWith("fma:") && !id.startsWith("archive:")) || !stream.startsWith("https://archive.org/download/")) return null;
+                String path = Uri.parse(stream).getPath();
+                if (path == null || path.contains("/../") || !path.toLowerCase(Locale.ROOT).matches(".+\\.(mp3|m4a|ogg|flac|wav)")) return null;
                 break;
             case "Wikimedia Commons":
                 if (!id.startsWith("commons:") || !stream.startsWith("https://upload.wikimedia.org/wikipedia/commons/")) return null;
