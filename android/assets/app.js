@@ -51,7 +51,8 @@
   let view;
   let browseScroll = 0;
   let scrubbing = false;
-  let playerKey = '';
+  let playerTrackId;
+  let playerQueueKey;
   let showQueue = false;
   let libraryShow = limit;
 
@@ -806,36 +807,90 @@
     updateToggle(mini.querySelector('.mini-toggle'));
   }
 
+  function playerLayout() {
+    const panel = $('player');
+    panel.innerHTML = '<div class="now-header">' + iconButton('down','Close player','close-player') +
+      '<div><h2 id="now-title">Now playing</h2><small id="now-source"></small></div>' +
+      iconButton('more','Track options','menu') + '</div>' +
+      '<div class="player-stage"><div class="large-art" id="now-art"></div>' +
+      '<div class="queue" id="player-queue" role="group" aria-label="Playback queue" hidden></div></div>' +
+      '<div class="player-controls"><div class="now-meta"><div><h3 id="now-track"></h3><p id="now-artist"></p></div>' +
+      iconButton('heart','Like track','like') + '</div>' +
+      '<p id="now-live" class="live-label" hidden><span></span> Live radio</p>' +
+      '<div class="timeline" id="now-timeline"><input id="position" type="range" min="0" max="1" value="0" aria-label="Track position">' +
+      '<div><span id="elapsed">0:00</span><span id="length">0:00</span></div></div>' +
+      '<div class="transport">' + iconButton('repeat','Repeat off','repeat',undefined,'icon-button repeat') +
+      iconButton('previous','Previous','previous') + iconButton('play','Play','toggle',undefined,'icon-button transport-play') +
+      iconButton('next','Next','next') + '</div>' +
+      '<p id="player-status" class="player-status" role="status"></p>' +
+      '<div class="player-views" role="group" aria-label="Player view">' +
+      action('Artwork','player-view','art','player-view',icon('music')) +
+      action('Up next','player-view','queue','player-view',icon('queue')) + '</div></div>';
+    panel.querySelector('.repeat').insertAdjacentHTML('beforeend', '<span aria-hidden="true" hidden>1</span>');
+    panel.querySelector('[data-value="art"]').setAttribute('aria-controls', 'now-art');
+    panel.querySelector('[data-value="queue"]').setAttribute('aria-controls', 'player-queue');
+  }
+
+  function renderPlayerQueue() {
+    const queue = $('player-queue');
+    const key = JSON.stringify(media.queue.map(item => item.id));
+    if (playerQueueKey !== key) {
+      playerQueueKey = key;
+      queue.innerHTML = media.queue.map((item, index) =>
+        '<button type="button" data-action="skip" data-value="' + index + '">' + artwork(item) +
+        '<span class="track-copy"><strong>' + esc(item.title) + '</strong><small>' + esc(catalog.artistLabel(item)) +
+        '</small></span>' + icon('play') + '</button>').join('');
+    }
+    const previous = queue.querySelector('[aria-current]');
+    const current = queue.children[media.index];
+    if (previous !== current) {
+      previous?.removeAttribute('aria-current');
+      current?.setAttribute('aria-current', 'true');
+    }
+  }
+
+  function switchPlayerView(queue) {
+    showQueue = queue;
+    $('now-art').hidden = queue;
+    $('player-queue').hidden = !queue;
+    $('player').querySelectorAll('[data-action="player-view"]').forEach(button => {
+      button.setAttribute('aria-pressed', String((button.dataset.value === 'queue') === queue));
+    });
+    if (queue) {
+      renderPlayerQueue();
+      $('player-queue').querySelector('[aria-current]')?.scrollIntoView({block:'nearest'});
+    }
+  }
+
   function renderPlayer() {
     const panel = $('player');
     const track = media.track;
     if (!track || !panel.open) return;
     items.set(track.id, track);
-    const exists = liked.some(item => item.id === track.id);
-    const key = [track.id, media.repeat, exists, showQueue ? media.queue.map(item => item.id).join() : 'art'].join('|');
-    if (key !== playerKey) {
-      playerKey = key;
-      panel.innerHTML = '<div class="now-header">' + iconButton('down','Close player','close-player') +
-        '<div><p id="now-title">Now playing</p><small>' + esc(track.source) + '</small></div>' +
-        iconButton('more','Track options','menu',track.id) + '</div>' +
-        (showQueue ? '<div class="queue"><h2>Queue</h2>' + media.queue.map((item, index) =>
-          '<button type="button" data-action="skip" data-value="' + index + '"' + (index === media.index ? ' aria-current="true"' : '') + '>' +
-          '<span>' + (index + 1) + '</span><span><strong>' + esc(item.title) + '</strong><small>' + esc(catalog.artistLabel(item)) + '</small></span></button>').join('') +
-          '</div>' : '<div class="large-art">' + artwork(track, true) + '</div>') +
-        '<div class="now-meta"><div><h2>' + esc(track.title) + '</h2><p>' + esc([catalog.artistLabel(track), track.year].filter(Boolean).join(' · ')) +
-        '</p></div>' + iconButton('heart',exists ? 'Remove from Liked' : 'Save to Liked','like',track.id,'icon-button ' + (exists ? 'liked' : '')) + '</div>' +
-        (track.live ? '<p class="live-label"><span></span> Live radio</p>' :
-          '<div class="timeline"><input id="position" type="range" min="0" max="1" value="0" aria-label="Track position">' +
-          '<div><span id="elapsed">0:00</span><span id="length">0:00</span></div></div>') +
-        '<div class="transport">' + iconButton('repeat','Repeat ' + media.repeat,'repeat',undefined,'icon-button repeat ' + (media.repeat !== 'off' ? 'selected' : '')) +
-        iconButton('previous','Previous','previous') + iconButton('play','Play','toggle',undefined,'icon-button transport-play') +
-        iconButton('next','Next','next') + iconButton('queue',showQueue ? 'Show artwork' : 'Show queue','show-queue') + '</div>' +
-        '<p id="player-status" class="player-status" role="status"></p>';
-      if (media.repeat === 'one') panel.querySelector('.repeat').insertAdjacentHTML('beforeend', '<span>1</span>');
+    const like = panel.querySelector('[data-action="like"]');
+    if (track.id !== playerTrackId) {
+      playerTrackId = track.id;
+      scrubbing = false;
+      $('now-source').textContent = track.source;
+      $('now-art').innerHTML = artwork(track, true);
+      $('now-track').textContent = track.title;
+      $('now-artist').textContent = [catalog.artistLabel(track), track.year].filter(Boolean).join(' · ');
+      $('now-live').hidden = !track.live;
+      $('now-timeline').hidden = Boolean(track.live);
+      panel.querySelector('[data-action="menu"]').dataset.value = track.id;
+      like.dataset.value = track.id;
     }
+    if (showQueue) renderPlayerQueue();
+    const likedTrack = liked.some(item => item.id === track.id);
+    like.classList.toggle('liked', likedTrack);
+    like.setAttribute('aria-pressed', String(likedTrack));
+    const repeat = panel.querySelector('.repeat');
+    repeat.setAttribute('aria-label', 'Repeat ' + media.repeat);
+    repeat.classList.toggle('selected', media.repeat !== 'off');
+    repeat.lastElementChild.hidden = media.repeat !== 'one';
     updateToggle(panel.querySelector('.transport-play'));
     const slider = $('position');
-    if (slider && !scrubbing) {
+    if (!track.live && !scrubbing) {
       slider.disabled = !media.duration;
       slider.max = media.duration || 1;
       slider.value = media.position || 0;
@@ -843,7 +898,8 @@
       $('length').textContent = format(media.duration / 1000);
     }
     const status = $('player-status');
-    if (status.textContent !== media.message) status.textContent = media.message || '';
+    const message = media.message || '';
+    if (status.textContent !== message) status.textContent = message;
   }
 
   function go(tab) {
@@ -951,10 +1007,11 @@
         break;
       case 'open-player':
         if (media.track) {
-          $('player').showModal();
-          playerKey = '';
+          const player = $('player');
+          if (!player.firstElementChild) playerLayout();
+          player.showModal();
           renderPlayer();
-          $('player').querySelector('button')?.focus();
+          switchPlayerView(showQueue);
         }
         break;
       case 'close-player': $('player').close(); break;
@@ -968,7 +1025,7 @@
         break;
       }
       case 'source-details': showSourceDetails(track); break;
-      case 'show-queue': showQueue = !showQueue; renderPlayer(); break;
+      case 'player-view': switchPlayerView(value === 'queue'); break;
       case 'toggle':
       case 'next':
       case 'previous':
