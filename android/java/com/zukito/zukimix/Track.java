@@ -54,6 +54,11 @@ final class Track {
                 String audioPath = Uri.parse(stream).getPath();
                 if (audioPath == null || !audioPath.toLowerCase(Locale.ROOT).matches(".+\\.(ogg|oga|opus|flac|mp3|wav)")) return null;
                 break;
+            case "Live Music Archive":
+                if (!id.startsWith("concert:") || !stream.startsWith("https://archive.org/download/")) return null;
+                String concertPath = Uri.parse(stream).getPath();
+                if (concertPath == null || concertPath.contains("/../") || !concertPath.toLowerCase(Locale.ROOT).endsWith(".mp3")) return null;
+                break;
             case "Radio Browser":
                 if (!id.matches("radio:[a-f0-9-]{36}")) return null;
                 break;

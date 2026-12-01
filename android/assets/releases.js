@@ -114,7 +114,7 @@
   }
 
   function sameRecording(release, audio) {
-    if (audio.source === 'Wikimedia Commons') return false;
+    if (audio.source === 'Wikimedia Commons' || audio.source === 'Live Music Archive') return false;
     const title = norm(release.title);
     const performer = norm(release.artist);
     if (!title || !performer || norm(audio.title) !== title || alternateRecording(audio)) return false;

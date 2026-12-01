@@ -216,34 +216,42 @@
     return String(value || '').split(':').reduce((seconds, part) => seconds * 60 + (Number(part) || 0), 0);
   }
 
-  function normalizeAlbum(data) {
+  function normalizeAlbum(data, concerts) {
     const metadata = data.metadata || {};
     const id = metadata.identifier;
-    const rights = (Array.isArray(metadata.licenseurl) ? metadata.licenseurl : [metadata.licenseurl]).map(openLicense).find(Boolean);
     const collections = Array.isArray(metadata.collection) ? metadata.collection : [metadata.collection];
-    const source = collections.includes('freemusicarchive') ? 'Free Music Archive' :
+    const concert = metadata.mediatype === 'etree' && collections.includes('etree');
+    if (concert !== concerts) return [];
+    const source = concert ? 'Live Music Archive' : collections.includes('freemusicarchive') ? 'Free Music Archive' :
       collections.includes('netlabels') ? 'Netlabels' : collections.includes('musopen') ? 'Musopen' : '';
+    const rights = concert ? {license:'Noncommercial streaming',
+      licenseUrl:'https://archivesupport.zendesk.com/hc/en-us/articles/360016553532-Live-Music-Archive-etree-org'} :
+      (Array.isArray(metadata.licenseurl) ? metadata.licenseurl : [metadata.licenseurl]).map(openLicense).find(Boolean);
     if (!source || !rights || !/^[a-z0-9_-][a-z0-9_.-]{0,179}$/i.test(id || '') || data.is_dark ||
-        [true,'true'].includes(metadata.access_restricted_item)) return [];
+        [true,'true'].includes(metadata.access_restricted_item) || (concert && [true,'true'].includes(metadata.noindex))) return [];
     const creator = trim(Array.isArray(metadata.creator) ? metadata.creator[0] : metadata.creator);
-    return audioFiles(list(data.files)).map(file => ({
-      id:(source === 'Free Music Archive' ? 'fma:' + id.slice(0, 102) : 'archive:' + id.slice(0, 100)) + ':' +
-        (file.sha1 || file.md5 || file.name).slice(0, 40),
+    const files = list(data.files);
+    const audio = concert ? files.filter(file => file?.format === 'VBR MP3' && file.source === 'derivative' && /\.mp3$/i.test(file.name)) : files;
+    const albumId = concert ? 'concert:' + id.slice(0, 100) :
+      source === 'Free Music Archive' ? 'fma:' + id.slice(0, 102) : 'archive:' + id.slice(0, 100);
+    return audioFiles(audio).map(file => ({
+      id:albumId + ':' + (file.sha1 || file.md5 || file.name).slice(0, 40),
       title:trim(file.title || file.name.split('/').pop().replace(/\.[^.]+$/, '').replace(/_/g, ' ')),
-      artist:trim(file.artist || file.creator) || (source === 'Musopen' ? 'Musopen collection' : creator) || 'Artist credit unavailable',
+      artist:(concert ? creator : trim(file.artist || file.creator) || (source === 'Musopen' ? 'Musopen collection' : creator)) || 'Artist credit unavailable',
       genre:trim(file.genre || list(metadata.subject).join(' / ') || metadata.subject, 110),
-      album:trim(file.album || metadata.title), duration:secondsFrom(file.length), year:yearFrom(file.year || metadata.date),
+      album:trim(concert ? metadata.title : file.album || metadata.title), duration:secondsFrom(file.length),
+      year:yearFrom(concert ? metadata.date : file.year || metadata.date),
       cover:'https://archive.org/services/img/' + encodeURIComponent(id),
       source, page:'https://archive.org/details/' + encodeURIComponent(id),
       stream:'https://archive.org/download/' + id + '/' + file.name.split('/').map(encodeURIComponent).join('/'), ...rights
     })).filter(track => track.title);
   }
 
-  async function archive(query, genre, era, page, signal) {
-    const data = await json('/api/albums', {q:query, genre:genre?.radio, era, page}, signal);
+  async function archive(query, genre, era, page, signal, concerts = false) {
+    const data = await json(concerts ? '/api/concerts' : '/api/albums', {q:query, genre:genre?.radio, era, page}, signal);
     if (!Array.isArray(data.response?.docs)) throw Error('The archive returned an invalid catalog.');
     const ids = data.response.docs.map(row => row.identifier).filter(id => /^[a-z0-9_-][a-z0-9_.-]{0,179}$/i.test(id));
-    const releases = await Promise.allSettled(ids.map(id => json('/api/album', {id}, signal).then(normalizeAlbum)));
+    const releases = await Promise.allSettled(ids.map(id => json('/api/album', {id}, signal).then(item => normalizeAlbum(item, concerts))));
     if (releases.length && releases.every(result => result.status === 'rejected')) throw Error('The archive did not respond.');
     const items = releases.flatMap(result => result.status === 'fulfilled' ? (query ? result.value : result.value.slice(0, 14)) : [])
       .filter(item => inEra(item, era) && genreMatch(item, genre));
@@ -286,7 +294,8 @@
     const titles = new Set();
     for (const item of items) {
       if (!item || result.has(item.id)) continue;
-      const key = norm(item.title) + '|' + norm(item.artist || item.uploader) + '|' + (item.live ? 'live' : Math.round(item.duration / 4));
+      const key = item.source === 'Live Music Archive' ? item.id :
+        norm(item.title) + '|' + norm(item.artist || item.uploader) + '|' + (item.live ? 'live' : Math.round(item.duration / 4));
       if (titles.has(key)) continue;
       result.set(item.id, item);
       titles.add(key);

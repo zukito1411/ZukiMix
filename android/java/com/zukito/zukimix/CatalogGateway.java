@@ -88,7 +88,9 @@ final class CatalogGateway {
                     return audius(audiusRoute("/playlists/" + id + "/tracks", 0));
                 }
                 case "/api/albums":
-                    return response(read(ARCHIVE + albumSearch(request)));
+                    return response(read(ARCHIVE + albumSearch(request, false)));
+                case "/api/concerts":
+                    return response(read(ARCHIVE + albumSearch(request, true)));
                 case "/api/album":
                     String id = param(request, "id", 180);
                     return id.matches("[A-Za-z0-9_.-]{1,180}") && !id.startsWith(".")
@@ -144,11 +146,12 @@ final class CatalogGateway {
         return response(readWithFallback(AUDIUS, AUDIUS_MIRROR, route.build().toString()));
     }
 
-    private static String albumSearch(Uri request) {
+    private static String albumSearch(Uri request, boolean concerts) {
         String term = cleanSearch(param(request, "q", 120));
         String genre = cleanSearch(param(request, "genre", 40));
         String decade = param(request, "era", 4);
-        String query = "(collection:freemusicarchive OR collection:netlabels OR collection:musopen)"
+        String query = concerts ? "collection:etree AND mediatype:etree AND format:\"VBR MP3\""
+                : "(collection:freemusicarchive OR collection:netlabels OR collection:musopen)"
                 + " AND mediatype:audio AND licenseurl:[* TO *]";
         if (!term.isEmpty()) query += " AND (title:(" + term + ") OR creator:(" + term + ") OR subject:(" + term + "))";
         if (!genre.isEmpty()) query += " AND (title:(" + genre + ") OR description:(" + genre + ") OR subject:(" + genre + "))";

@@ -342,6 +342,7 @@
         if (!append) feeds.push(classics.then(rows => ({items:rows.filter(track => catalog.genreMatch(track, genre)), more:false})));
       }
       if (tab === 'search' && q && !genre?.radio && !era) feeds.push(catalog.commons(q, page, signal));
+      if (tab === 'search' && q && !genre?.radio) feeds.push(catalog.archive(q, genre, era, page, signal, true));
     }
     const results = await Promise.allSettled(feeds);
     if (view !== current || request !== controller) { clearTimeout(deadline); return; }
