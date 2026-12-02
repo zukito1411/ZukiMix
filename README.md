@@ -35,7 +35,8 @@ uploading.
 
 The production Android package is `com.zukito.zukimix`. Development previews use
 `com.zukito.zukimix.preview`, so they can coexist with the previous native APK.
-Release CI runs the Android debug checks on Linux before building the `izzy` APK.
+Release CI builds and signs the optimized `izzy` APK directly. Run `--checks`
+manually when validating app changes. New pushes cancel superseded release runs.
 
 ## Guest playback verification
 

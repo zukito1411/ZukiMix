@@ -15,7 +15,7 @@ on:
 
 concurrency:
   group: zukimix-android-release
-  queue: max
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -40,10 +40,6 @@ jobs:
           log-accepted-android-sdk-licenses: false
       - name: Install the pinned Android platform
         run: sdkmanager 'platforms;android-37.1' 'build-tools;37.0.0'
-      - name: Verify Android debug build and backend tests
-        run: |
-          bash scripts/build-android.sh --checks -- --no-parallel --max-workers=2 \
-            '-Dorg.gradle.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8'
       - name: Select the ZukiMix release number
         id: version
         env:

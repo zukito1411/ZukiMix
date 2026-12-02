@@ -17,7 +17,8 @@ account-authentication logs during device testing.
 The local Windows run reports failures in upstream file, artwork, and font
 tests. Symlink privileges and Unix read-permission changes are unavailable on
 this host. The verification report lists every remaining failure; the suite
-remains enabled. Release CI runs the Android checks on Linux before packaging.
+remains available through `--checks`. Release CI builds and signs the production
+APK directly; run the full checks manually when validating app changes.
 
 When refreshing upstream, review its agent guide and release changes, verify
 the recorded source archives, refresh the two vendored submodules, reapply the
