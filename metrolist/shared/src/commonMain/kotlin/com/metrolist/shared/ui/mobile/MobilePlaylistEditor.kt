@@ -30,7 +30,6 @@ import com.metrolist.shared.generated.resources.delete
 import com.metrolist.shared.generated.resources.delete_playlist_question
 import com.metrolist.shared.generated.resources.description
 import com.metrolist.shared.generated.resources.edit_playlist
-import com.metrolist.shared.generated.resources.logo
 import com.metrolist.shared.generated.resources.playlist_cover_update_failed
 import com.metrolist.shared.generated.resources.playlist_name
 import com.metrolist.shared.generated.resources.playlist_update_failed
@@ -41,10 +40,10 @@ import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.canEdit
 import com.metrolist.shared.playlist.PlaylistPartiallyUpdatedException
 import com.metrolist.shared.ui.components.AlertDialog
+import com.metrolist.shared.ui.components.rememberZukiMixArtworkPainter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 internal class MobilePlaylistEditor(
@@ -198,8 +197,8 @@ internal fun MobilePlaylistEditDialog(editor: MobilePlaylistEditor) {
                                 model =
                                     editor.coverBytes ?: if (editor.removeCover) null else playlist.customThumbnail ?: playlist.thumbnail,
                                 contentDescription = null,
-                                fallback = painterResource(Res.drawable.logo),
-                                error = painterResource(Res.drawable.logo),
+                                fallback = rememberZukiMixArtworkPainter(),
+                                error = rememberZukiMixArtworkPainter(),
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.size(72.dp).clip(RoundedCornerShape(12.dp)),
                             )

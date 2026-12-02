@@ -320,6 +320,7 @@ import com.metrolist.shared.ui.components.LocalDownloadedSongIds
 import com.metrolist.shared.ui.components.PopupContent
 import com.metrolist.shared.ui.components.PopupVisibility
 import com.metrolist.shared.ui.components.UnavailableSongSnackbar
+import com.metrolist.shared.ui.components.ZukiMixAvatar
 import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.components.lyrics.LyricsTranslationSnackbar
 import com.metrolist.shared.ui.components.rememberBottomSheetState
@@ -2142,12 +2143,7 @@ private fun TopBarProfileAvatar(
                             .build()
                     }
                 if (!avatarLoaded) {
-                    Icon(
-                        MetrolistIcons.Outlined.AccountCircle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp),
-                    )
+                    ZukiMixAvatar(modifier = Modifier.fillMaxSize())
                 }
                 CoilAsyncImage(
                     model = request,
@@ -2160,11 +2156,9 @@ private fun TopBarProfileAvatar(
                     modifier = Modifier.fillMaxSize().clip(CircleShape),
                 )
             } else {
-                Icon(
-                    MetrolistIcons.Outlined.AccountCircle,
+                ZukiMixAvatar(
                     contentDescription = stringResource(Res.string.profile),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }

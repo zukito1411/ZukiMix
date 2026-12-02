@@ -6,11 +6,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
-import com.metrolist.shared.generated.resources.Res
-import com.metrolist.shared.generated.resources.logo
 import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.ui.components.images.AsyncImage
-import org.jetbrains.compose.resources.painterResource
 
 @Composable
 fun PlaylistCoverImage(
@@ -30,7 +27,7 @@ fun PlaylistCoverImage(
     contentScale: ContentScale = ContentScale.Crop,
     previewUrl: String? = null,
 ) {
-    val placeholder = painterResource(Res.drawable.logo)
+    val placeholder = rememberZukiMixArtworkPainter()
     val coverModifier = modifier.background(MaterialTheme.colorScheme.secondaryContainer)
     if (url.isAutoPlaylistIcon()) {
         AutoPlaylistThumbnail(url, coverModifier)

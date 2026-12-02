@@ -11,7 +11,16 @@ microG dependency is added. All upstream copyrights and GPL notices remain.
 ZukiMix changes:
 
 - Android application ID `com.zukito.zukimix`; previews append `.preview`.
-- ZukiMix launcher labels, original launcher artwork, and in-app logo.
+- ZukiMix launcher labels and in-app logo. The default launcher reuses the exact
+  432-pixel adaptive foreground and background from the official ZukiMix 1.0.19
+  APK, including its purple gradient and music-note badge. They are xxxhdpi
+  bitmap resources, preserving the original 108dp layers and Z mark proportions.
+  Themed icons reuse the original foreground alpha mask.
+- Guest profile avatars reuse those original Z and music-note layers. The
+  account header and empty or unavailable playlist covers reuse the vinyl art
+  from `android/assets/art/vinyl.webp`, unchanged since `android-v1.0.0`.
+  Shared Compose resources keep these surfaces consistent across platforms;
+  account photos, custom covers, and built-in collection artwork are retained.
 - Project links in About and Discord point to the ZukiMix repository. Upstream
   community links, service integration identifiers, and license links remain.
 - Product-name substitutions in resource catalogs; original author, license,

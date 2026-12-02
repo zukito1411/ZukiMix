@@ -209,9 +209,11 @@ import com.metrolist.shared.ui.components.RefreshIndicator
 import com.metrolist.shared.ui.components.SongSwipeActions
 import com.metrolist.shared.ui.components.SwipeBackLayout
 import com.metrolist.shared.ui.components.UnavailableSongSnackbar
+import com.metrolist.shared.ui.components.ZukiMixAvatar
 import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.components.lyrics.LyricsTranslationSnackbar
 import com.metrolist.shared.ui.components.rememberBottomSheetState
+import com.metrolist.shared.ui.components.rememberZukiMixProfilePainter
 import com.metrolist.shared.ui.design.expressive.components.ExpressiveMiniPlayerHeight
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.listentogether.ListenTogetherGlobalEvents
@@ -898,12 +900,12 @@ fun MobileApp(
                                                     url = authManager.accountThumbnail,
                                                     modifier = Modifier.size(32.dp).clip(CircleShape),
                                                     contentDescription = stringResource(Res.string.account),
+                                                    error = rememberZukiMixProfilePainter(),
                                                 )
                                             } else {
-                                                Icon(
-                                                    MetrolistIcons.Outlined.AccountCircle,
+                                                ZukiMixAvatar(
                                                     contentDescription = stringResource(Res.string.account),
-                                                    modifier = Modifier.size(24.dp),
+                                                    modifier = Modifier.size(32.dp).clip(CircleShape),
                                                 )
                                             }
                                         }

@@ -75,6 +75,7 @@ import com.metrolist.shared.generated.resources.account_menu_title
 import com.metrolist.shared.generated.resources.account_sign_in
 import com.metrolist.shared.generated.resources.account_user_icon
 import com.metrolist.shared.generated.resources.action_logout
+import com.metrolist.shared.generated.resources.app_name
 import com.metrolist.shared.generated.resources.cancel
 import com.metrolist.shared.generated.resources.integrations
 import com.metrolist.shared.generated.resources.listen_together
@@ -478,89 +479,90 @@ private fun AccountMenuHero(
         if (isSignedIn) {
             accountName?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.account_user_icon)
         } else {
-            stringResource(Res.string.account_sign_in)
+            stringResource(Res.string.app_name)
         }
-    val subtitle = accountSubtitle?.takeIf { isSignedIn && it.isNotBlank() }
+    val subtitle =
+        if (isSignedIn) accountSubtitle?.takeIf { it.isNotBlank() } else stringResource(Res.string.account_sign_in)
     val avatarAction = stringResource(if (isSignedIn) Res.string.switch_youtube_channel else Res.string.account_sign_in)
     val avatarDescription = stringResource(Res.string.account_user_icon)
 
-    Row(
+    Box(
         modifier =
             modifier
                 .fillMaxWidth()
                 .then(focusModifier(heroShape))
                 .clip(heroShape)
                 .background(colorScheme.surfaceContainer)
-                .clickable(interactionSource = interactionSource, indication = ripple(), onClick = onClick)
-                .padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = if (isSignedIn) 4.dp else 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+                .clickable(interactionSource = interactionSource, indication = ripple(), onClick = onClick),
     ) {
-        Box(
-            modifier =
-                Modifier
-                    .size(64.dp)
-                    .then(initialFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
-                    .then(focusModifier(avatarShape))
-                    .clip(avatarShape)
-                    .clickable(role = Role.Button, onClickLabel = avatarAction, onClick = onAvatarClick)
-                    .semantics { contentDescription = avatarDescription }
-                    .graphicsLayer {
-                        val value = reveal.value
-                        val scale = (0.6f + 0.4f * value) * pressScale
-                        scaleX = scale
-                        scaleY = scale
-                        rotationZ = (1f - value) * -45f
-                    },
-            contentAlignment = Alignment.Center,
+        ZukiMixProfileBackdrop(Modifier.matchParentSize())
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = if (isSignedIn) 4.dp else 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.fillMaxSize().clip(avatarShape).background(colorScheme.primary))
-            if (isSignedIn && !accountImageUrl.isNullOrBlank()) {
-                AsyncImage(
-                    url = accountImageUrl,
-                    modifier = Modifier.size(56.dp).clip(avatarShape),
-                    shape = avatarShape,
-                )
-            } else {
-                Icon(
-                    MetrolistIcons.Outlined.AccountCircle,
-                    contentDescription = null,
-                    tint = colorScheme.onPrimary,
-                    modifier = Modifier.size(32.dp),
-                )
+            Box(
+                modifier =
+                    Modifier
+                        .size(64.dp)
+                        .then(initialFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
+                        .then(focusModifier(avatarShape))
+                        .clip(avatarShape)
+                        .clickable(role = Role.Button, onClickLabel = avatarAction, onClick = onAvatarClick)
+                        .semantics { contentDescription = avatarDescription }
+                        .graphicsLayer {
+                            val value = reveal.value
+                            val scale = (0.6f + 0.4f * value) * pressScale
+                            scaleX = scale
+                            scaleY = scale
+                            rotationZ = (1f - value) * -45f
+                        },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.fillMaxSize().clip(avatarShape).background(colorScheme.primary))
+                if (isSignedIn && !accountImageUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        url = accountImageUrl,
+                        modifier = Modifier.size(56.dp).clip(avatarShape),
+                        shape = avatarShape,
+                        error = rememberZukiMixProfilePainter(),
+                    )
+                } else {
+                    ZukiMixAvatar(modifier = Modifier.size(56.dp).clip(avatarShape))
+                }
             }
-        }
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            subtitle?.let {
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    it,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colorScheme.onSurfaceVariant,
+                    title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                subtitle?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-        }
-        if (isSignedIn) {
-            IconButton(
-                onClick = onLogout,
-                enabled = !isLoggingOut,
-                modifier = Modifier.size(48.dp).then(focusModifier(CircleShape)).navigationPopupSource(),
-                colors = IconButtonDefaults.iconButtonColors(contentColor = colorScheme.error),
-                shapes = IconButtonDefaults.shapes(),
-            ) {
-                Icon(
-                    MetrolistIcons.AutoMirrored.Outlined.Logout,
-                    contentDescription = stringResource(Res.string.action_logout),
-                )
+            if (isSignedIn) {
+                IconButton(
+                    onClick = onLogout,
+                    enabled = !isLoggingOut,
+                    modifier = Modifier.size(48.dp).then(focusModifier(CircleShape)).navigationPopupSource(),
+                    colors = IconButtonDefaults.iconButtonColors(contentColor = colorScheme.error),
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
+                    Icon(
+                        MetrolistIcons.AutoMirrored.Outlined.Logout,
+                        contentDescription = stringResource(Res.string.action_logout),
+                    )
+                }
             }
         }
     }
