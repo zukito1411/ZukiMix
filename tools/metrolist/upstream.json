@@ -1,0 +1,24 @@
+{
+  "tag": "v14.0.1",
+  "license": "GPL-3.0",
+  "sources": [
+    {
+      "path": ".",
+      "repository": "https://github.com/MetrolistGroup/Metrolist",
+      "commit": "c7b6590d3b45d5acd1875608794fb8aef37b8d49",
+      "archive_sha256": "a4e77fe3e82d086bd4ef01c8f12ce30c4cab1831092cd02a97f3aa6dbe5ab536"
+    },
+    {
+      "path": "metroproto",
+      "repository": "https://github.com/MetrolistGroup/metroproto",
+      "commit": "c65557e90e90c23e62101e69bbdc98af9f6c7ce5",
+      "archive_sha256": "d8db00c2c8bc0aec1c4c3fccc34b57b382e2bff5866978273c8197f67ee029ec"
+    },
+    {
+      "path": "opusDecoder/src/main/jni/libopus",
+      "repository": "https://github.com/xiph/opus",
+      "commit": "a8b2545eec71e0f53ecead2d583e7b6baa42684d",
+      "archive_sha256": "ebbb3534c688d680c4e79f6bcdb72b4115c1ff565ed4f52a56a55ba87269baa6"
+    }
+  ]
+}

@@ -1,83 +1,69 @@
 # ZukiMix
 
-ZukiMix for Android uses the Native UI APK as its base and follows the ZukiMix `1.0.x` release series.
+ZukiMix now uses Metrolist 14.0.1 as its Android source base. It keeps Metrolist's
+YouTube Music guest playback, native player, queue, local library, and background
+media controls, with ZukiMix branding and a purple dark theme. Google sign-in is
+optional; microG is not required by this app.
 
-[Download the latest ZukiMix release](https://github.com/zukito1411/ZukiMix/releases/latest)
+## Build
 
-## Install and open
-
-This native APK requires [MicroG-RE](https://github.com/MorpheApp/MicroG-RE/releases/latest)
-with package name `app.revanced.android.gms`, including on devices that already
-have Google Play Services. Install MicroG-RE alongside ZukiMix. Use the universal
-MicroG APK for an x86_64 Android emulator; the ARM-only downloads target phones.
-
-Open ZukiMix and follow its prompt to exempt MicroG from battery optimization.
-Sign in through MicroG on the device to test account-based streaming. Without
-an account, the app can open its Device files screen.
-
-Removing the missing-MicroG warning alone does not remove this dependency:
-the native app also connects to MicroG services and content providers.
-
-## Build and release
-
-Set `ANDROID_SDK_ROOT` or `ANDROID_HOME` to an Android SDK with Build Tools 36.0.0 and use Python 3.11 or later with Java installed.
+The default build creates a signed development preview in
+`build/metrolist/ZukiMix-Metrolist-preview.apk`:
 
 ```sh
 bash scripts/build-android.sh
 ```
 
-The build downloads and verifies the published baseline against the SHA-256 in
-[`base.json`](tools/apk-branding/base.json). It accepts an existing local copy
-via `--base-apk`. See the [native update workflow](tools/apk-branding/) for how
-to build and ship changes to the APK.
+Use an Android SDK with Platform 37.1 and Build Tools 37.0.0. The pinned Gradle
+wrapper provisions Eclipse Temurin 25 through its toolchain resolver. On Linux
+and macOS, set `ANDROID_SDK_ROOT` and use Java 25 as the Gradle JVM. In WSL, the
+build script can use Windows Android Studio's Java runtime and SDK; Gradle then
+resolves the required Java toolchain. Set `ZUKIMIX_WINDOWS_JAVA` to override the
+Windows Java executable.
 
-CI publishes native updates as `ZukiMix-1.0.x.apk` using the stable ZukiMix release key.
-The 9.47.52 baseline uses a test certificate,
-so switching from that build to the stable key requires a clean installation.
-The workflow retains the pinned baseline release alongside its normal releases.
+```sh
+bash scripts/build-android.sh --checks
+bash scripts/build-android.sh --variant izzy --build-number 20
+```
 
-<details>
-<summary>Build and usage notes for the earlier standalone app</summary>
+The `izzy` variant produces `build/metrolist/ZukiMix-unsigned.apk` for release
+signing. ZukiMix's release filenames and tags retain the `1.0.x` series. The
+underlying Metrolist app version stays at `14.0.1`; `--build-number` assigns an
+increasing Android version code independently. The fork disables Metrolist's
+self-updater. The default preview and CI's `izzy` variant exclude crash-report
+uploading.
 
-## Find music
+The production Android package is `com.zukito.zukimix`. Development previews use
+`com.zukito.zukimix.preview`, so they can coexist with the previous native APK.
+Release CI runs the Android debug checks on Linux before building the `izzy` APK.
 
-- **Discover** shows **Free to play** with full tracks from plyr.fm, Incompetech, and Audius, alongside Popular artists, Favorite artists, Latest hits, and New releases. New releases are sorted by release date from the chart across multiple markets. Choose a genre to narrow the chart, or tap **Favorite** on an artist page to save that artist on the device.
-- **Search** combines Apple storefronts across the Americas, Europe, Africa, Asia, and Oceania. Official releases appear first. **Show more** expands the results. Tap an artist to see their albums and songs. When ZukiMix finds the same recording in a supported audio source, it plays the full track in the app.
-- Search also includes public audio from plyr.fm, Incompetech, Audius, Free Music Archive, Netlabels, and Musopen. Use **Playable only** to show results with a supported full stream. **All genres** includes artist-authorized concerts from the Live Music Archive. **All genres** and **All decades** together also include Wikimedia Commons. **Source details** shows the provider and available license or streaming terms.
-- **Radio** plays public live stations from Radio Browser, including Top 40, with HTTPS audio streams and supported HLS playlists. Availability varies by location and broadcaster.
+## Guest playback verification
 
-On-demand availability depends on the provider and region. Streaming needs internet access. Cached listings stay visible during temporary catalog outages.
+Use a fresh emulator profile with no Google account and no microG. Complete
+onboarding without signing in, search for a public track, start playback, and
+verify that playback advances with sound, survives screen lock, and responds to
+notification controls. Search results or an HTTP 200 alone do not establish
+working audio. Track availability depends on YouTube and the user's region.
 
-## Playlists and sound
+See `build/metrolist/verification.json`, when present, for checks actually run on
+the local build. Guest playback is not considered verified until a device test
+has completed.
 
-From **Library → Playlists**, choose **New playlist** to create and name a list. Add songs to any playlist from the song’s options menu. You can queue or shuffle native audio tracks and open official releases individually from a playlist.
+## Source and attribution
 
-Open **Settings → Equalizer** to apply Flat, Pop, Rock, Hip-hop, Jazz, Classical, or Bass boost to the current audio session. The app saves the selected preset. Equalizer availability depends on the device and audio output.
+The complete imported source is in [`metrolist/`](metrolist/). Upstream source
+revisions and archive hashes are recorded in
+[`tools/metrolist/upstream.json`](tools/metrolist/upstream.json); fork changes
+are described in [`metrolist/ZUKIMIX.md`](metrolist/ZUKIMIX.md).
 
-ZukiMix’s Android player keeps supported in-app music and radio streams playing with the screen off. It exposes lock-screen, headset, and notification controls. Use **Settings → Add player widget** or choose **ZukiMix player** in your launcher’s widget picker. The widget shows the current song and controls playback. A call or a change in audio focus can pause playback.
+ZukiMix's Metrolist-based source is distributed under [GPL-3.0](LICENSE).
+Copyright and contributor notices remain in the imported source. Metrolist,
+InnerTubeX, Media3, Opus, and the other upstream dependencies retain their own
+notices. The Zuki mark comes from the existing ZukiMix artwork.
 
-## Build
+## Previous implementations
 
-Use JDK 21, Android SDK Platform 35, Android Build Tools 36.0.0, and the shell zip utility. Set ANDROID_SDK_ROOT or ANDROID_HOME and run:
-
-    bash scripts/build-standalone-android.sh
-
-The build writes build/ZukiMix-unsigned.apk. Set ZUKIMIX_KEYSTORE to your release keystore path and provide ZUKIMIX_KEYSTORE_PASSWORD through your local environment or CI secret store to also produce build/ZukiMix-1.0.0.apk. Keep your signing key for the updates you distribute.
-
-The Android package is com.zukito.zukimix. The minimum Android version is 7.0 with a current Android System WebView.
-
-## Credits
-
-- [Apple Music charts](https://performance-partners.apple.com/tools) and [iTunes Search API](https://performance-partners.apple.com/search-api)
-- [Audius public API](https://docs.audius.co/api/)
-- [plyr.fm public API](https://docs.plyr.fm/developers/)
-- [Kevin MacLeod’s Incompetech music catalog](https://incompetech.com/music/royalty-free/music.html) (CC BY 4.0)
-- [Free Music Archive collection](https://archive.org/details/freemusicarchive)
-- [Netlabels collection](https://archive.org/details/netlabels)
-- [Musopen collection](https://archive.org/details/musopen)
-- [Live Music Archive](https://archive.org/details/etree)
-- [Wikimedia Commons sound recordings](https://commons.wikimedia.org/wiki/Commons:Sound_recordings) via the [MediaWiki Action API](https://www.mediawiki.org/wiki/API:Imageinfo)
-- [Radio Browser station directory](https://www.radio-browser.info/)
-- Original Zuki mark from [ZukiBox](https://github.com/zukito1411/ZukiBox)
-
-</details>
+The compiled YouTube Music APK tools remain in `tools/apk-branding/`; build them
+with `bash scripts/build-native-android.sh`. The earlier standalone app remains
+in `android/` and uses `scripts/build-standalone-android.sh`. These are preserved
+for reference and are no longer the primary Android build.

@@ -1,7 +1,10 @@
-# ZukiMix Native UI updates
+# Legacy ZukiMix Native UI updates
+
+The primary Android app now uses Metrolist source; see the [project README](../../README.md).
+This directory preserves the previous compiled APK workflow.
 
 The [published Native UI 9.47.52 APK](https://github.com/zukito1411/ZukiMix/releases/download/android-v1.0.16/ZukiMix-Native-UI-9.47.52.apk)
-is the production base. The build verifies its SHA-256 and Android signature.
+is the legacy base. The build verifies its SHA-256 and Android signature.
 It produces an exact copy when there are no native changes.
 
 ## Build an update
@@ -16,13 +19,12 @@ density. The browse header, feed spacing, and navigation use ZukiMix's palette
 and typography. The feed sections come from the native client.
 
 ```sh
-bash scripts/build-android.sh --base-apk /path/to/ZukiMix-Native-UI-9.47.52.apk --build-number 17
+bash scripts/build-native-android.sh --base-apk /path/to/ZukiMix-Native-UI-9.47.52.apk --build-number 17
 ```
 
 The build writes to `build/native/`. When an entry changes or you pass
-`--publish-baseline`, it emits an aligned `ZukiMix-unsigned.apk`. GitHub Actions
-uses that flag so changes to the build scripts can produce a signed release even
-when `updates/` is empty. The baseline is test-signed, so an installation of that
+`--publish-baseline`, it emits an aligned `ZukiMix-unsigned.apk`. Use that flag
+to produce an unsigned copy for signing even when `updates/` is empty. The baseline is test-signed, so an installation of that
 APK needs to be replaced when moving to the stable release key.
 
 The ZukiMix `1.0.x` number identifies the release tag and APK filename. Android's

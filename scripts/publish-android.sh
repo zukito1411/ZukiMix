@@ -10,7 +10,7 @@ sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
 : "${GITHUB_SHA:?Set the release commit.}"
 : "${ZUKIMIX_NATIVE_VERSION:?Set the native APK version.}"
 : "${ZUKIMIX_NATIVE_UNSIGNED:?Set the unsigned native APK path.}"
-apksigner="$sdk/build-tools/36.0.0/apksigner"
+apksigner="$sdk/build-tools/37.0.0/apksigner"
 vault_tag="zukimix-private-signing-vault-v1"
 vault_file="ZukiMix-private-signing-vault-v1.tar.gz"
 # Reuse the stable ZukiMix release key for native builds.
@@ -54,10 +54,14 @@ signer="$(keytool -exportcert -keystore "$work/keystore" -alias "$alias" -storep
     --out "$apk" "$ZUKIMIX_NATIVE_UNSIGNED"
 actual="$("$apksigner" verify --print-certs "$apk" | awk '/Signer #1 certificate SHA-256 digest:/ { print $NF }')"
 [[ "$actual" == "$expected" ]] || fail 'The signed APK certificate failed verification.'
-"$sdk/build-tools/36.0.0/zipalign" -c -P 16 4 "$apk"
+"$sdk/build-tools/37.0.0/zipalign" -c -P 16 4 "$apk"
 
-printf '%s\n' "Native UI APK for ZukiMix $version." '' \
-    'The test-signed 9.47.52 preview requires a clean installation when moving to this signing key.' '' \
+upstream="$(jq -er .tag tools/metrolist/upstream.json)"
+printf '%s\n' "ZukiMix $version, based on Metrolist $upstream." '' \
+    'Android package: com.zukito.zukimix. Google sign-in is optional; microG is not required.' \
+    'The previous compiled native APK uses a different Android package and can remain installed.' '' \
+    "Source: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA" \
+    'License: GPL-3.0; upstream notices and complete fork source are included in the repository.' '' \
     "Commit: $GITHUB_SHA" "Signer SHA-256: $expected" > "$work/notes.md"
 latest=--latest=false
 main_head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"

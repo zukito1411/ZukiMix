@@ -1,18 +1,16 @@
-name: ZukiMix Native UI APK
+name: ZukiMix Metrolist APK
 
 on:
   push:
     branches: [main]
     paths:
       - .github/workflows/android-release.yml
+      - metrolist/**
+      - tools/metrolist/**
       - scripts/build-android.sh
+      - scripts/build-metrolist.sh
       - scripts/publish-android.sh
       - scripts/prune-android-releases.sh
-      - tools/apk-branding/android_binary.py
-      - tools/apk-branding/base.json
-      - tools/apk-branding/build_update.py
-      - tools/apk-branding/native_ui.py
-      - tools/apk-branding/updates/**
   workflow_dispatch:
 
 concurrency:
@@ -26,48 +24,49 @@ jobs:
   apk:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
-
-      - name: Verify the APK base and apply native updates
-        id: build
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v3
+      - name: Install the pinned Android platform
+        run: sdkmanager 'platforms;android-37.1' 'build-tools;37.0.0'
+      - name: Verify Android debug build and backend tests
+        run: bash scripts/build-android.sh --checks
+      - name: Select the ZukiMix release number
+        id: version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          first_update="$(jq -er .first_zukimix_update tools/apk-branding/base.json)"
-          build_number="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
-            jq -er --arg commit "Commit: $GITHUB_SHA" --argjson first "$first_update" '
+          number="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -er --arg commit "Commit: $GITHUB_SHA" '
               [ .[][] | select(.tag_name | test("^android-v1\\.0\\.[0-9]+$"))
                 | {number: (.tag_name | split(".") | last | tonumber),
                    same_commit: (.body // "" | split("\n") | index($commit) != null)} ] as $releases
-              | ([$releases[] | select(.same_commit and .number >= $first) | .number] | max)
-                // (([$first - 1, $releases[].number] | max) + 1)
+              | ([$releases[] | select(.same_commit) | .number] | max)
+                // (([19, $releases[].number] | max) + 1)
             ')"
-          bash scripts/build-android.sh --publish-baseline \
-            --build-number "$build_number" --github-output "$GITHUB_OUTPUT"
-
-      - name: Sign and publish the versioned APK
-        if: steps.build.outputs.publish == 'true'
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "version=1.0.$number" >> "$GITHUB_OUTPUT"
+      - name: Build the Metrolist-based ZukiMix APK
+        run: bash scripts/build-android.sh --variant izzy --build-number '${{ steps.version.outputs.number }}'
+      - name: Sign and publish
         env:
           GH_TOKEN: ${{ github.token }}
-          ZUKIMIX_NATIVE_VERSION: ${{ steps.build.outputs.version }}
-          ZUKIMIX_NATIVE_UNSIGNED: ${{ steps.build.outputs.unsigned }}
+          ZUKIMIX_NATIVE_VERSION: ${{ steps.version.outputs.version }}
+          ZUKIMIX_NATIVE_UNSIGNED: build/metrolist/ZukiMix-unsigned.apk
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: bash scripts/publish-android.sh
-
-      - name: Keep the five newest published APK releases and the pinned base
-        if: steps.build.outputs.publish == 'true'
+      - name: Retain recent releases and the previous pinned native base
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/prune-android-releases.sh
