@@ -35,6 +35,9 @@ jobs:
           java-version: '25'
       - uses: gradle/actions/setup-gradle@v4
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
       - name: Install the pinned Android platform
         run: sdkmanager 'platforms;android-37.1' 'build-tools;37.0.0'
       - name: Verify Android debug build and backend tests
