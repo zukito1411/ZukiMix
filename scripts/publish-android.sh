@@ -52,7 +52,7 @@ signer="$(keytool -exportcert -keystore "$work/keystore" -alias "$alias" -storep
 "$apksigner" sign --ks "$work/keystore" --ks-key-alias "$alias" \
     --ks-pass "file:$work/store-password" --key-pass "file:$work/key-password" \
     --out "$apk" "$ZUKIMIX_NATIVE_UNSIGNED"
-actual="$("$apksigner" verify --print-certs "$apk" | awk '/Signer #1 certificate SHA-256 digest:/ { print $NF }')"
+actual="$("$apksigner" verify --print-certs "$apk" | awk '/certificate SHA-256 digest:/ { print tolower($NF) }' | sort -u)"
 [[ "$actual" == "$expected" ]] || fail 'The signed APK certificate failed verification.'
 "$sdk/build-tools/37.0.0/zipalign" -c -P 16 4 "$apk"
 
